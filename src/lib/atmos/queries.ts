@@ -1,7 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { TemplateRule } from "./templates";
-import type { Element, Job, Keyframe, Song, Stem } from "./types";
+import type { MonitorProfile } from "./monitor";
+import type { Element, Job, Keyframe, Move, Section, Send, Song, Space, SpaceKeyframe, Stem } from "./types";
 
 const must = <T,>(r: { data: T | null; error: { message: string } | null }): T => {
   if (r.error) throw new Error(r.error.message);
@@ -29,22 +30,55 @@ export interface SongBundle {
   stems: Stem[];
   elements: Element[];
   keyframes: Keyframe[];
+  spaces: Space[];
+  spaceKeyframes: SpaceKeyframe[];
+  sends: Send[];
+  sections: Section[];
+  moves: Move[];
 }
 
 export const songQuery = (songId: string) =>
   queryOptions({
     queryKey: ["song", songId],
+    // Local edits are the source of truth while the studio is open; never refetch on focus.
+    refetchOnWindowFocus: false,
     queryFn: async (): Promise<SongBundle | null> => {
       const song = must(await supabase.from("songs").select("*").eq("id", songId).maybeSingle()) as unknown as Song | null;
       if (!song) return null;
-      const [stems, elements] = await Promise.all([
+      const [stems, elements, spaces, sections, moves] = await Promise.all([
         supabase.from("stems").select("*").eq("song_id", songId).order("sort_order"),
         supabase.from("elements").select("*").eq("song_id", songId).order("sort_order"),
+        supabase.from("spaces").select("*").eq("song_id", songId).order("sort_order"),
+        supabase.from("sections").select("*").eq("song_id", songId).order("start_s"),
+        supabase.from("moves").select("*").eq("song_id", songId),
       ]);
       const els = must(elements) as unknown as Element[];
-      const kfs = els.length ? (must(await supabase.from("keyframes").select("*").in("element_id", els.map((e) => e.id))) as unknown as Keyframe[]) : [];
-      return { song, stems: must(stems) as unknown as Stem[], elements: els, keyframes: kfs };
+      const sps = must(spaces) as unknown as Space[];
+      const elIds = els.map((e) => e.id);
+      const spIds = sps.map((x) => x.id);
+      const [kfs, sends, skfs] = await Promise.all([
+        elIds.length ? supabase.from("keyframes").select("*").in("element_id", elIds) : Promise.resolve({ data: [], error: null }),
+        elIds.length ? supabase.from("element_sends").select("*").in("element_id", elIds) : Promise.resolve({ data: [], error: null }),
+        spIds.length ? supabase.from("space_keyframes").select("*").in("space_id", spIds) : Promise.resolve({ data: [], error: null }),
+      ]);
+      return {
+        song,
+        stems: must(stems) as unknown as Stem[],
+        elements: els,
+        keyframes: must(kfs) as unknown as Keyframe[],
+        spaces: sps,
+        spaceKeyframes: must(skfs) as unknown as SpaceKeyframe[],
+        sends: must(sends) as unknown as Send[],
+        sections: must(sections) as unknown as Section[],
+        moves: must(moves) as unknown as Move[],
+      };
     },
+  });
+
+export const monitorQuery = () =>
+  queryOptions({
+    queryKey: ["monitor_profiles"],
+    queryFn: async () => must(await supabase.from("monitor_profiles").select("*").order("created_at")) as unknown as MonitorProfile[],
   });
 
 export const stemsQuery = (songId: string) =>

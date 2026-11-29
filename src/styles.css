@@ -56,6 +56,13 @@
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-room: var(--room);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-above: var(--above);
+  --color-warning: var(--warning);
+  --color-meter-low: var(--meter-low);
+  --color-meter-mid: var(--meter-mid);
+  --color-meter-high: var(--meter-high);
   --color-room-grid: var(--room-grid);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -79,42 +86,49 @@
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.145 0.006 260);
-  --foreground: oklch(0.94 0.005 260);
-  --card: oklch(0.185 0.007 260);
-  --card-foreground: oklch(0.94 0.005 260);
-  --popover: oklch(0.2 0.008 260);
-  --popover-foreground: oklch(0.94 0.005 260);
+  --radius: 0.375rem;
+  --background: oklch(0.145 0.005 265);
+  --foreground: oklch(0.92 0.006 265);
+  --card: oklch(0.18 0.008 265);
+  --card-foreground: oklch(0.92 0.006 265);
+  --popover: oklch(0.2 0.009 265);
+  --popover-foreground: oklch(0.92 0.006 265);
   --primary: oklch(0.8 0.16 72);
   --primary-foreground: oklch(0.18 0.02 60);
-  --secondary: oklch(0.24 0.008 260);
-  --secondary-foreground: oklch(0.94 0.005 260);
-  --muted: oklch(0.22 0.007 260);
-  --muted-foreground: oklch(0.66 0.012 260);
-  --accent: oklch(0.27 0.01 260);
-  --accent-foreground: oklch(0.96 0.005 260);
+  --secondary: oklch(0.235 0.012 265);
+  --secondary-foreground: oklch(0.92 0.006 265);
+  --muted: oklch(0.2 0.009 265);
+  --muted-foreground: oklch(0.62 0.012 265);
+  --accent: oklch(0.27 0.012 265);
+  --accent-foreground: oklch(0.96 0.005 265);
   --destructive: oklch(0.65 0.21 25);
   --destructive-foreground: oklch(0.98 0 0);
-  --success: oklch(0.74 0.16 150);
+  --success: oklch(0.74 0.17 150);
   --success-foreground: oklch(0.16 0.03 150);
-  --border: oklch(0.29 0.008 260);
-  --input: oklch(0.31 0.008 260);
+  --warning: oklch(0.8 0.16 72);
+  --border: oklch(0.27 0.012 265);
+  --input: oklch(0.27 0.012 265);
   --ring: oklch(0.8 0.16 72);
-  --room: oklch(0.12 0.005 260);
-  --room-grid: oklch(0.24 0.008 260);
+  --panel: oklch(0.18 0.008 265);
+  --raised: oklch(0.235 0.012 265);
+  --room: oklch(0.12 0.006 265);
+  --room-grid: oklch(0.24 0.012 265);
+  --above: oklch(0.78 0.1 225);
+  --meter-low: oklch(0.74 0.17 150);
+  --meter-mid: oklch(0.8 0.16 80);
+  --meter-high: oklch(0.65 0.21 25);
   --chart-1: oklch(0.8 0.16 72);
   --chart-2: oklch(0.7 0.12 220);
   --chart-3: oklch(0.7 0.15 330);
   --chart-4: oklch(0.75 0.15 150);
   --chart-5: oklch(0.7 0.14 290);
-  --sidebar: oklch(0.17 0.006 260);
-  --sidebar-foreground: oklch(0.94 0.005 260);
+  --sidebar: oklch(0.18 0.008 265);
+  --sidebar-foreground: oklch(0.92 0.006 265);
   --sidebar-primary: oklch(0.8 0.16 72);
   --sidebar-primary-foreground: oklch(0.18 0.02 60);
-  --sidebar-accent: oklch(0.24 0.008 260);
-  --sidebar-accent-foreground: oklch(0.94 0.005 260);
-  --sidebar-border: oklch(0.29 0.008 260);
+  --sidebar-accent: oklch(0.235 0.012 265);
+  --sidebar-accent-foreground: oklch(0.92 0.006 265);
+  --sidebar-border: oklch(0.27 0.012 265);
   --sidebar-ring: oklch(0.8 0.16 72);
 }
 
@@ -132,4 +146,33 @@
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
   }
+}
+
+@layer base {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+}
+
+/* Small uppercase mono label used across the studio */
+@utility label-xs {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+/* A raised, pressable control surface */
+@utility raised {
+  background: linear-gradient(to bottom, color-mix(in oklab, var(--raised) 100%, white 4%), var(--raised));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, white 7%, transparent), 0 1px 0 color-mix(in oklab, black 60%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+@utility lcd {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  background: oklch(0.11 0.01 150);
+  color: oklch(0.86 0.14 80);
+  box-shadow: inset 0 1px 3px color-mix(in oklab, black 80%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
 }

@@ -15,6 +15,13 @@
       "when": 1795935238145,
       "tag": "0001_plugin_inserts",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795939706489,
+      "tag": "0002_owner_studio_redesign",
+      "breakpoints": true
     }
   ]
 }

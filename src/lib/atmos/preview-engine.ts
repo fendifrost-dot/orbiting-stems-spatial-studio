@@ -1,9 +1,9 @@
 // Browser-only Web Audio approximation of the immersive mix. Create it from an event handler.
-import { BED_POSITIONS } from "./speakers";
-import type { BinauralMode, Element, Pose, Stem } from "./types";
+import { BED_POSITIONS, ROOM_SPEAKERS, SPEAKER, isSpeakerId } from "./speakers";
+import type { BinauralMode, Element, Pose, Send, Space, Stem } from "./types";
 
 const DIST: Record<BinauralMode, number> = { off: 2, near: 1, mid: 2, far: 4 };
-const dbToGain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
+export const dbToGain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
 
 /** Room coords -> Web Audio coords (listener faces -Z, Y is up). */
 export function toAudioPos(x: number, y: number, z: number, scale: number) {
@@ -12,35 +12,76 @@ export function toAudioPos(x: number, y: number, z: number, scale: number) {
 
 interface Voice {
   el: Element;
-  gain: GainNode;
-  panner: PannerNode | null;
+  input: GainNode; // after source/channel split
+  gain: GainNode; // level + mute
+  analyser: AnalyserNode;
+  panner: PannerNode | null; // point mode
+  speakerGains: Map<string, GainNode>; // speakers mode
+  sub: GainNode;
+  sends: Map<string, GainNode>;
   source: AudioBufferSourceNode;
+}
+interface Return {
+  space: Space;
+  input: GainNode;
+  out: GainNode;
+  speakerGains: Map<string, GainNode>;
+}
+
+export interface MixState {
+  elements: Element[];
+  spaces: Space[];
+  sends: Send[];
+  poseOf: (el: Element) => Pose;
+  levelsOf: (el: Element) => Record<string, number>;
+  spaceLevelsOf: (sp: Space) => Record<string, number>;
+}
+
+/** Simple decaying-noise impulse, the approximate stand-in for the owner's reverb plug-ins. */
+function roomImpulse(ctx: BaseAudioContext, seconds = 2.2): AudioBuffer {
+  const n = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+  }
+  return buf;
 }
 
 export class PreviewEngine {
   ctx: AudioContext;
   master: GainNode;
-  analyser: AnalyserNode;
+  analyserL: AnalyserNode;
+  analyserR: AnalyserNode;
   buffers = new Map<string, AudioBuffer>();
   loadedKey = "";
   voices: Voice[] = [];
+  returns: Return[] = [];
   startedAt = 0;
   regionStart = 0;
   regionLength = 0;
   playing = false;
   loop = true;
-  private raf = 0;
-  private meterBuf: Float32Array<ArrayBuffer>;
+  private buf: Float32Array<ArrayBuffer>;
+  private impulse: AudioBuffer | null = null;
 
   constructor() {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.analyser = this.ctx.createAnalyser();
-    this.analyser.fftSize = 2048;
-    this.meterBuf = new Float32Array(this.analyser.fftSize);
-    this.master.connect(this.analyser);
-    this.analyser.connect(this.ctx.destination);
+    const split = this.ctx.createChannelSplitter(2);
+    this.analyserL = this.ctx.createAnalyser();
+    this.analyserR = this.ctx.createAnalyser();
+    this.analyserL.fftSize = this.analyserR.fftSize = 1024;
+    this.buf = new Float32Array(1024);
+    this.master.connect(split);
+    split.connect(this.analyserL, 0);
+    split.connect(this.analyserR, 1);
+    this.master.connect(this.ctx.destination);
+  }
+
+  get hasAudio() {
+    return this.buffers.size > 0;
   }
 
   /** Fetch and decode stems ONE AT A TIME, keeping only the region slice of each. */
@@ -75,31 +116,90 @@ export class PreviewEngine {
     this.loadedKey = key;
   }
 
-  play(elements: Element[], loop: boolean) {
+  private fixedPanner(x: number, y: number, z: number, dest: AudioNode, scale = 2) {
+    const p = this.ctx.createPanner();
+    p.panningModel = "HRTF";
+    p.distanceModel = "inverse";
+    p.refDistance = 1;
+    const a = toAudioPos(x, y, z, scale);
+    p.positionX.value = a.X;
+    p.positionY.value = a.Y;
+    p.positionZ.value = a.Z;
+    p.connect(dest);
+    return p;
+  }
+
+  /** One gain per room speaker, each into a fixed HRTF panner at that speaker. */
+  private speakerBus(input: AudioNode, delayPerSpeaker = 0) {
+    const map = new Map<string, GainNode>();
+    ROOM_SPEAKERS.forEach((s, i) => {
+      const g = this.ctx.createGain();
+      g.gain.value = 0;
+      let node: AudioNode = g;
+      if (delayPerSpeaker > 0) {
+        const d = this.ctx.createDelay(0.1);
+        d.delayTime.value = (i % 5) * delayPerSpeaker;
+        g.connect(d);
+        node = d;
+      }
+      input.connect(g);
+      node.connect(this.fixedPanner(s.x, s.y, s.z, this.master));
+      map.set(s.id, g);
+    });
+    return map;
+  }
+
+  play(mix: MixState, loop: boolean) {
     this.stop();
     if (this.ctx.state === "suspended") void this.ctx.resume();
     this.loop = loop;
     const when = this.ctx.currentTime + 0.08;
-    for (const el of elements) {
+    this.impulse ??= roomImpulse(this.ctx);
+    for (const sp of mix.spaces) {
+      const input = this.ctx.createGain();
+      const conv = this.ctx.createConvolver();
+      conv.buffer = this.impulse;
+      const out = this.ctx.createGain();
+      input.connect(conv);
+      conv.connect(out);
+      this.returns.push({ space: sp, input, out, speakerGains: this.speakerBus(out, 0.004 * (1 + sp.tail_travel)) });
+    }
+    for (const el of mix.elements) {
       if (!el.stem_id) continue;
-      const buf = this.buffers.get(el.stem_id);
-      if (!buf) continue;
+      const b = this.buffers.get(el.stem_id);
+      if (!b) continue;
       const source = this.ctx.createBufferSource();
-      source.buffer = buf;
+      source.buffer = b;
       source.loop = loop;
-      const gain = this.ctx.createGain();
-      if ((el.stem_channel === "L" || el.stem_channel === "R") && buf.numberOfChannels > 1) {
-        const split = this.ctx.createChannelSplitter(buf.numberOfChannels);
+      const input = this.ctx.createGain();
+      if ((el.stem_channel === "L" || el.stem_channel === "R") && b.numberOfChannels > 1) {
+        const split = this.ctx.createChannelSplitter(b.numberOfChannels);
         source.connect(split);
-        split.connect(gain, el.stem_channel === "L" ? 0 : 1);
-      } else source.connect(gain);
+        split.connect(input, el.stem_channel === "L" ? 0 : 1);
+      } else source.connect(input);
+      const gain = this.ctx.createGain();
+      input.connect(gain);
+      const analyser = this.ctx.createAnalyser();
+      analyser.fftSize = 512;
+      gain.connect(analyser);
+      // Sub: low-passed copy straight to both ears.
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 120;
+      const sub = this.ctx.createGain();
+      sub.gain.value = 0;
+      gain.connect(lp);
+      lp.connect(sub);
+      sub.connect(this.master);
       let panner: PannerNode | null = null;
+      let speakerGains = new Map<string, GainNode>();
       if (el.kind === "bed" && el.bed_channel === "LFE") {
-        const lp = this.ctx.createBiquadFilter();
-        lp.type = "lowpass";
-        lp.frequency.value = 120;
-        gain.connect(lp);
-        lp.connect(this.master);
+        sub.gain.value = 1;
+      } else if (el.kind === "bed" && el.bed_channel) {
+        const p = BED_POSITIONS[el.bed_channel];
+        gain.connect(this.fixedPanner(p.x, p.y, p.z, this.master));
+      } else if (el.mode === "speakers") {
+        speakerGains = this.speakerBus(gain, el.diffuse * 0.006);
       } else {
         panner = this.ctx.createPanner();
         panner.panningModel = el.binaural_mode === "off" ? "equalpower" : "HRTF";
@@ -107,19 +207,23 @@ export class PreviewEngine {
         panner.refDistance = 1;
         panner.channelCount = 1;
         panner.channelCountMode = "explicit";
-        const p = el.kind === "bed" && el.bed_channel ? BED_POSITIONS[el.bed_channel] : el;
-        const a = toAudioPos(p.x, p.y, p.z, DIST[el.binaural_mode]);
-        panner.positionX.value = a.X;
-        panner.positionY.value = a.Y;
-        panner.positionZ.value = a.Z;
         gain.connect(panner);
         panner.connect(this.master);
       }
+      const sends = new Map<string, GainNode>();
+      for (const r of this.returns) {
+        const g = this.ctx.createGain();
+        g.gain.value = 0;
+        gain.connect(g);
+        g.connect(r.input);
+        sends.set(r.space.id, g);
+      }
       source.start(when);
-      this.voices.push({ el, gain, panner, source });
+      this.voices.push({ el, input, gain, analyser, panner, speakerGains, sub, sends, source });
     }
     this.startedAt = when;
     this.playing = true;
+    this.update(mix);
   }
 
   /** Current song time while playing. */
@@ -133,35 +237,61 @@ export class PreviewEngine {
     return !this.loop && this.ctx.currentTime - this.startedAt >= this.regionLength;
   }
 
-  /** Update gains and object positions live. */
-  update(elements: Element[], poseOf: (el: Element) => Pose) {
-    const byId = new Map(elements.map((e) => [e.id, e]));
-    const anySolo = elements.some((e) => e.solo);
+  /** Update gains, positions and footprints live. */
+  update(mix: MixState) {
+    const byId = new Map(mix.elements.map((e) => [e.id, e]));
+    const anySolo = mix.elements.some((e) => e.solo);
     const t = this.ctx.currentTime;
+    const set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.02);
     for (const v of this.voices) {
       const el = byId.get(v.el.id) ?? v.el;
-      const pose = poseOf(el);
+      const pose = mix.poseOf(el);
       const audible = !el.mute && (!anySolo || el.solo);
-      v.gain.gain.setTargetAtTime(audible ? dbToGain(pose.gain_db) : 0, t, 0.02);
+      set(v.gain.gain, audible ? dbToGain(pose.gain_db) : 0);
+      if (!(el.kind === "bed" && el.bed_channel === "LFE")) set(v.sub.gain, el.sub_send);
       if (v.panner && el.kind === "object") {
         const a = toAudioPos(pose.x, pose.y, pose.z, DIST[el.binaural_mode]);
-        v.panner.positionX.setTargetAtTime(a.X, t, 0.02);
-        v.panner.positionY.setTargetAtTime(a.Y, t, 0.02);
-        v.panner.positionZ.setTargetAtTime(a.Z, t, 0.02);
+        set(v.panner.positionX, a.X);
+        set(v.panner.positionY, a.Y);
+        set(v.panner.positionZ, a.Z);
       }
+      if (v.speakerGains.size) {
+        const lv = mix.levelsOf(el);
+        const side = el.stem_channel;
+        for (const [id, g] of v.speakerGains) {
+          const s = isSpeakerId(id) ? SPEAKER[id] : null;
+          const ok = side === "mono" || !s || s.x === 0 || (side === "L" ? s.x < 0 : s.x > 0);
+          set(g.gain, ok ? (lv[id] ?? 0) : 0);
+        }
+      }
+      for (const [spaceId, g] of v.sends) set(g.gain, mix.sends.find((s) => s.element_id === el.id && s.space_id === spaceId)?.amount ?? 0);
+    }
+    for (const r of this.returns) {
+      const sp = mix.spaces.find((s) => s.id === r.space.id) ?? r.space;
+      set(r.out.gain, sp.mute ? 0 : dbToGain(sp.gain_db));
+      const lv = mix.spaceLevelsOf(sp);
+      for (const [id, g] of r.speakerGains) set(g.gain, lv[id] ?? 0);
     }
   }
 
-  /** Peak level of the master in dBFS. */
-  level(): number {
-    this.analyser.getFloatTimeDomainData(this.meterBuf);
+  private peak(a: AnalyserNode): number {
+    const b = this.buf.length === a.fftSize ? this.buf : new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(b);
     let peak = 0;
-    for (const v of this.meterBuf) peak = Math.max(peak, Math.abs(v));
-    return peak <= 0 ? -90 : 20 * Math.log10(peak);
+    for (const v of b) peak = Math.max(peak, Math.abs(v));
+    return peak;
+  }
+  /** Master peak per side, linear 0..1+. */
+  levels(): [number, number] {
+    return [this.peak(this.analyserL), this.peak(this.analyserR)];
+  }
+  /** Peak of one sound, linear; null when it has no audio. */
+  elementLevel(id: string): number | null {
+    const v = this.voices.find((x) => x.el.id === id);
+    return v ? this.peak(v.analyser) : null;
   }
 
   stop() {
-    cancelAnimationFrame(this.raf);
     for (const v of this.voices) {
       try {
         v.source.stop();
@@ -171,6 +301,8 @@ export class PreviewEngine {
       v.source.disconnect();
     }
     this.voices = [];
+    for (const r of this.returns) r.input.disconnect();
+    this.returns = [];
     this.playing = false;
   }
 

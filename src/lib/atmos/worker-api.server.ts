@@ -2,7 +2,8 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildLayout } from "./layout";
 import { sha256Hex } from "./token";
-import type { Element, Keyframe, Song, Stem } from "./types";
+import { canTransition } from "./jobs";
+import type { Element, Keyframe, Section, Send, Song, Space, SpaceKeyframe, Stem } from "./types";
 
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -103,14 +104,28 @@ async function ownSong(userId: string, songId: string) {
 
 export async function getLayoutFor(userId: string, songId: string) {
   const song = await ownSong(userId, songId);
-  const [els, stems] = await Promise.all([
+  const [els, stems, spaces, sections, monitor] = await Promise.all([
     supabaseAdmin.from("elements").select("*").eq("song_id", songId).eq("user_id", userId),
     supabaseAdmin.from("stems").select("id,file_name").eq("song_id", songId).eq("user_id", userId),
+    supabaseAdmin.from("spaces").select("*").eq("song_id", songId).eq("user_id", userId),
+    supabaseAdmin.from("sections").select("*").eq("song_id", songId).eq("user_id", userId),
+    supabaseAdmin.from("monitor_profiles").select("name,kind,layout,output_map,trims").eq("user_id", userId).eq("active", true).maybeSingle(),
   ]);
   const elements = (els.data ?? []) as unknown as Element[];
   const ids = elements.map((e) => e.id);
-  const kfs = ids.length ? await supabaseAdmin.from("keyframes").select("*").in("element_id", ids).eq("user_id", userId) : { data: [] };
-  return buildLayout(song, elements, (stems.data ?? []) as Pick<Stem, "id" | "file_name">[], (kfs.data ?? []) as unknown as Keyframe[]);
+  const spaceIds = (spaces.data ?? []).map((s) => s.id);
+  const [kfs, sends, skfs] = await Promise.all([
+    ids.length ? supabaseAdmin.from("keyframes").select("*").in("element_id", ids).eq("user_id", userId) : { data: [] },
+    ids.length ? supabaseAdmin.from("element_sends").select("*").in("element_id", ids).eq("user_id", userId) : { data: [] },
+    spaceIds.length ? supabaseAdmin.from("space_keyframes").select("*").in("space_id", spaceIds).eq("user_id", userId) : { data: [] },
+  ]);
+  return buildLayout(song, elements, (stems.data ?? []) as Pick<Stem, "id" | "file_name">[], (kfs.data ?? []) as unknown as Keyframe[], {
+    spaces: (spaces.data ?? []) as unknown as Space[],
+    spaceKeyframes: (skfs.data ?? []) as unknown as SpaceKeyframe[],
+    sends: (sends.data ?? []) as unknown as Send[],
+    sections: (sections.data ?? []) as unknown as Section[],
+    monitor: monitor.data ?? null,
+  });
 }
 
 async function handle(userId: string, raw: unknown): Promise<unknown> {
@@ -139,7 +154,10 @@ async function handle(userId: string, raw: unknown): Promise<unknown> {
     }
     case "update_job": {
       const job = await ownJob(userId, b.job_id);
-      if (job.status === "cancelled") return { job_id: job.id, status: "cancelled", cancelled: true };
+      const to = b.status ?? job.status;
+      if (!canTransition(job.status, to)) {
+        throw new ApiError(409, job.status === "done" || job.status === "failed" || job.status === "cancelled" ? `Job is already ${job.status} and can no longer be changed.` : `Job cannot go from ${job.status} to ${to}.`);
+      }
       const patch: Record<string, unknown> = {};
       if (b.status) patch["status"] = b.status;
       if (b.progress !== undefined) patch["progress"] = b.progress;
@@ -147,8 +165,8 @@ async function handle(userId: string, raw: unknown): Promise<unknown> {
       if (b.report !== undefined) patch["report"] = b.report;
       if (b.status === "done" || b.status === "failed") patch["finished_at"] = now;
       if (b.status === "done") patch["progress"] = 1;
-      const { data, error } = await supabaseAdmin.from("jobs").update(patch as never).eq("id", job.id).eq("user_id", userId).select("id,status,progress").single();
-      if (error) throw new ApiError(500, "Could not update the job.");
+      const { data, error } = await supabaseAdmin.from("jobs").update(patch as never).eq("id", job.id).eq("user_id", userId).eq("status", job.status).select("id,status,progress").single();
+      if (error) throw new ApiError(409, "The job changed while updating (it may have been cancelled). Fetch it again.");
       if (b.status === "done" || b.status === "failed") {
         const songStatus = job.type === "scan_stems" ? (b.status === "done" ? "scanned" : "scan_failed") : job.type === "render_master" ? (b.status === "done" ? "rendered" : "render_failed") : null;
         if (songStatus) await supabaseAdmin.from("songs").update({ status: songStatus }).eq("id", job.song_id).eq("user_id", userId);

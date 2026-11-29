@@ -24,6 +24,12 @@ function base(ctx: Ctx, stem: Pick<Stem, "id">, order: number): Omit<Element, "i
     colour: PALETTE[order % PALETTE.length] ?? "#f5a524",
     sort_order: order,
     inserts: [],
+    mode: "point",
+    speaker_levels: {},
+    diffuse: 0,
+    sub_send: 0,
+    keep_in_mains: true,
+    fx: {},
   };
 }
 

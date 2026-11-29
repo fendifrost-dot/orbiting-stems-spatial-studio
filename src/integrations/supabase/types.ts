@@ -14,24 +14,69 @@ export type Database = {
   }
   public: {
     Tables: {
+      element_sends: {
+        Row: {
+          amount: number
+          element_id: string
+          id: string
+          space_id: string
+          user_id: string
+        }
+        Insert: {
+          amount?: number
+          element_id: string
+          id?: string
+          space_id: string
+          user_id?: string
+        }
+        Update: {
+          amount?: number
+          element_id?: string
+          id?: string
+          space_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "element_sends_element_id_fkey"
+            columns: ["element_id"]
+            isOneToOne: false
+            referencedRelation: "elements"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "element_sends_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       elements: {
         Row: {
           bed_channel: string | null
           binaural_mode: string
           colour: string
+          diffuse: number
+          fx: Json
           gain_db: number
           id: string
           inserts: Json
+          keep_in_mains: boolean
           kind: string
           linked_element_id: string | null
+          mode: string
           mute: boolean
           name: string
           size: number
           solo: boolean
           song_id: string
           sort_order: number
+          speaker_levels: Json
           stem_channel: string
           stem_id: string | null
+          sub_send: number
           user_id: string
           x: number
           y: number
@@ -41,19 +86,25 @@ export type Database = {
           bed_channel?: string | null
           binaural_mode?: string
           colour?: string
+          diffuse?: number
+          fx?: Json
           gain_db?: number
           id?: string
           inserts?: Json
+          keep_in_mains?: boolean
           kind?: string
           linked_element_id?: string | null
+          mode?: string
           mute?: boolean
           name: string
           size?: number
           solo?: boolean
           song_id: string
           sort_order?: number
+          speaker_levels?: Json
           stem_channel?: string
           stem_id?: string | null
+          sub_send?: number
           user_id?: string
           x?: number
           y?: number
@@ -63,19 +114,25 @@ export type Database = {
           bed_channel?: string | null
           binaural_mode?: string
           colour?: string
+          diffuse?: number
+          fx?: Json
           gain_db?: number
           id?: string
           inserts?: Json
+          keep_in_mains?: boolean
           kind?: string
           linked_element_id?: string | null
+          mode?: string
           mute?: boolean
           name?: string
           size?: number
           solo?: boolean
           song_id?: string
           sort_order?: number
+          speaker_levels?: Json
           stem_channel?: string
           stem_id?: string | null
+          sub_send?: number
           user_id?: string
           x?: number
           y?: number
@@ -246,7 +303,9 @@ export type Database = {
           gain_db: number
           id: string
           interp: string
+          move_id: string | null
           size: number
+          speaker_levels: Json | null
           time_s: number
           user_id: string
           x: number
@@ -258,7 +317,9 @@ export type Database = {
           gain_db: number
           id?: string
           interp?: string
+          move_id?: string | null
           size: number
+          speaker_levels?: Json | null
           time_s: number
           user_id?: string
           x: number
@@ -270,7 +331,9 @@ export type Database = {
           gain_db?: number
           id?: string
           interp?: string
+          move_id?: string | null
           size?: number
+          speaker_levels?: Json | null
           time_s?: number
           user_id?: string
           x?: number
@@ -285,15 +348,151 @@ export type Database = {
             referencedRelation: "elements"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "keyframes_move_id_fkey"
+            columns: ["move_id"]
+            isOneToOne: false
+            referencedRelation: "moves"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      monitor_profiles: {
+        Row: {
+          active: boolean
+          created_at: string
+          id: string
+          kind: string
+          layout: string
+          name: string
+          output_map: Json
+          trims: Json
+          user_id: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          kind: string
+          layout: string
+          name: string
+          output_map?: Json
+          trims?: Json
+          user_id?: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          id?: string
+          kind?: string
+          layout?: string
+          name?: string
+          output_map?: Json
+          trims?: Json
+          user_id?: string
+        }
+        Relationships: []
+      }
+      moves: {
+        Row: {
+          depth: number
+          direction: number
+          end_s: number
+          id: string
+          params: Json
+          period_bars: number
+          preset: string
+          song_id: string
+          start_s: number
+          target_id: string
+          target_type: string
+          user_id: string
+        }
+        Insert: {
+          depth?: number
+          direction?: number
+          end_s: number
+          id?: string
+          params?: Json
+          period_bars?: number
+          preset: string
+          song_id: string
+          start_s: number
+          target_id: string
+          target_type: string
+          user_id?: string
+        }
+        Update: {
+          depth?: number
+          direction?: number
+          end_s?: number
+          id?: string
+          params?: Json
+          period_bars?: number
+          preset?: string
+          song_id?: string
+          start_s?: number
+          target_id?: string
+          target_type?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "moves_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sections: {
+        Row: {
+          colour: string
+          end_s: number
+          id: string
+          name: string
+          song_id: string
+          start_s: number
+          user_id: string
+        }
+        Insert: {
+          colour?: string
+          end_s: number
+          id?: string
+          name: string
+          song_id: string
+          start_s: number
+          user_id?: string
+        }
+        Update: {
+          colour?: string
+          end_s?: number
+          id?: string
+          name?: string
+          song_id?: string
+          start_s?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sections_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
         ]
       }
       songs: {
         Row: {
           artist: string
           bed_format: string
+          bpm: number
           created_at: string
           duration_s: number | null
           id: string
+          master_fx: Json
           master_inserts: Json
           output_folder: string
           sample_rate: number
@@ -307,9 +506,11 @@ export type Database = {
         Insert: {
           artist?: string
           bed_format?: string
+          bpm?: number
           created_at?: string
           duration_s?: number | null
           id?: string
+          master_fx?: Json
           master_inserts?: Json
           output_folder?: string
           sample_rate?: number
@@ -323,9 +524,11 @@ export type Database = {
         Update: {
           artist?: string
           bed_format?: string
+          bpm?: number
           created_at?: string
           duration_s?: number | null
           id?: string
+          master_fx?: Json
           master_inserts?: Json
           output_folder?: string
           sample_rate?: number
@@ -337,6 +540,122 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      space_keyframes: {
+        Row: {
+          gain_db: number
+          id: string
+          interp: string
+          move_id: string | null
+          size: number
+          space_id: string
+          speaker_levels: Json | null
+          time_s: number
+          user_id: string
+          x: number
+          y: number
+          z: number
+        }
+        Insert: {
+          gain_db?: number
+          id?: string
+          interp?: string
+          move_id?: string | null
+          size?: number
+          space_id: string
+          speaker_levels?: Json | null
+          time_s: number
+          user_id?: string
+          x?: number
+          y?: number
+          z?: number
+        }
+        Update: {
+          gain_db?: number
+          id?: string
+          interp?: string
+          move_id?: string | null
+          size?: number
+          space_id?: string
+          speaker_levels?: Json | null
+          time_s?: number
+          user_id?: string
+          x?: number
+          y?: number
+          z?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "space_keyframes_move_fk"
+            columns: ["move_id"]
+            isOneToOne: false
+            referencedRelation: "moves"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "space_keyframes_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      spaces: {
+        Row: {
+          colour: string
+          gain_db: number
+          id: string
+          inserts: Json
+          mute: boolean
+          name: string
+          params: Json
+          plugin_id: string
+          song_id: string
+          sort_order: number
+          speaker_levels: Json
+          tail_travel: number
+          user_id: string
+        }
+        Insert: {
+          colour?: string
+          gain_db?: number
+          id?: string
+          inserts?: Json
+          mute?: boolean
+          name: string
+          params?: Json
+          plugin_id?: string
+          song_id: string
+          sort_order?: number
+          speaker_levels?: Json
+          tail_travel?: number
+          user_id?: string
+        }
+        Update: {
+          colour?: string
+          gain_db?: number
+          id?: string
+          inserts?: Json
+          mute?: boolean
+          name?: string
+          params?: Json
+          plugin_id?: string
+          song_id?: string
+          sort_order?: number
+          speaker_levels?: Json
+          tail_travel?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "spaces_song_id_fkey"
+            columns: ["song_id"]
+            isOneToOne: false
+            referencedRelation: "songs"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       stems: {
         Row: {

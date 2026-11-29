@@ -31,6 +31,8 @@ export interface Song {
   stereo_reference_path: string | null;
   duration_s: number | null;
   master_inserts: Insert[];
+  bpm: number;
+  master_fx: Record<string, unknown>;
   status: string;
   created_at: string;
   updated_at: string;
@@ -77,6 +79,70 @@ export interface Element extends Pose {
   colour: string;
   sort_order: number;
   inserts: Insert[];
+  mode: PlaceMode;
+  speaker_levels: Record<string, number>;
+  diffuse: number;
+  sub_send: number;
+  keep_in_mains: boolean;
+  fx: Record<string, unknown>;
+}
+
+export type PlaceMode = "point" | "speakers";
+
+/** A reverb return that fills the room. Has a pose too (for moves and the cloud on the map). */
+export interface Space {
+  id: string;
+  song_id: string;
+  user_id: string;
+  name: string;
+  plugin_id: string;
+  params: Record<string, number>;
+  inserts: Insert[];
+  speaker_levels: Record<string, number>;
+  tail_travel: number;
+  gain_db: number;
+  mute: boolean;
+  colour: string;
+  sort_order: number;
+}
+export interface SpaceKeyframe extends Pose {
+  id: string;
+  space_id: string;
+  user_id: string;
+  move_id: string | null;
+  time_s: number;
+  speaker_levels: Record<string, number> | null;
+  interp: Interp;
+}
+export interface Send {
+  id: string;
+  element_id: string;
+  space_id: string;
+  user_id: string;
+  amount: number;
+}
+export interface Section {
+  id: string;
+  song_id: string;
+  user_id: string;
+  name: string;
+  start_s: number;
+  end_s: number;
+  colour: string;
+}
+export interface Move {
+  id: string;
+  song_id: string;
+  user_id: string;
+  target_type: "element" | "space";
+  target_id: string;
+  preset: string;
+  start_s: number;
+  end_s: number;
+  period_bars: number;
+  depth: number;
+  direction: number;
+  params: { path?: { x: number; y: number }[] } & Record<string, unknown>;
 }
 
 export interface Keyframe extends Pose {
@@ -85,6 +151,8 @@ export interface Keyframe extends Pose {
   user_id: string;
   time_s: number;
   interp: Interp;
+  move_id?: string | null;
+  speaker_levels?: Record<string, number> | null;
 }
 
 export interface Job {

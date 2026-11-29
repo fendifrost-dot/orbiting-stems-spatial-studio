@@ -1,6 +1,12 @@
 # Roadmap
-- [x] Plug-in rack per element, picker with usable / needs hardware / failed states
-- [x] Master plug-in rack on Render screen
-- [x] Layout JSON v2 with inserts + master_inserts
-- [ ] Spaces chain (spaces.inserts) — waits on the user: this project has no Spaces feature yet
-- [ ] "Tone" drawer with built-in EQ/compressor and safety limiter UI — waits on the user: not built here yet
+- [ ] One migration: no-login owner model (anon access), redesign tables, monitor profile rules, move cleanup trigger
+- [ ] Remove landing/auth/guard; open straight into studio
+- [ ] DAW shell: transport bar, track list, stage, inspector, bottom panel (timeline/mixer), phone sheet
+- [ ] Speaker map 9.1.6 stage, point/speakers modes, chips, Spaces clouds
+- [ ] Inspector tabs: Place, Tone (rack + EQ + comp), Sends, Moves
+- [ ] Moves generation, sections, bpm tap
+- [ ] Monitoring profiles, routing grid, start from stereo mix
+- [ ] Layout v2 extended + worker-api get_layout v2 + update_job 409 rule
+- [ ] Editor re-seed fix, drop SPEAKERS_714, tests for new modules
+- [ ] Demo project seeded on first launch
+- [ ] Preview: speakers mode + Spaces via fixed panners/convolver

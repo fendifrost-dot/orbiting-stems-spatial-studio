@@ -1,8 +1,11 @@
 import { z } from "zod";
-import { BED_CHANNELS, BED_FORMATS, type Element, type Keyframe, type Song, type Stem } from "./types";
+import { cleanLevels } from "./footprint";
+import { readMasterFx, readTone } from "./tone";
+import { BED_CHANNELS, BED_FORMATS, type Element, type Keyframe, type Section, type Send, type Song, type Space, type SpaceKeyframe, type Stem } from "./types";
 
 export const LAYOUT_SCHEMA = "atmos-layout/2";
 export const LEGACY_LAYOUT_SCHEMA = "atmos-layout/1";
+export const SPEAKER_LAYOUT = "9.1.6";
 
 export interface LayoutInsert {
   plugin_id: string;
@@ -10,7 +13,6 @@ export interface LayoutInsert {
   params: Record<string, number>;
   bypass: boolean;
 }
-
 export interface LayoutKeyframe {
   time_s: number;
   x: number;
@@ -19,6 +21,7 @@ export interface LayoutKeyframe {
   size: number;
   gain_db: number;
   interp: "linear" | "jump";
+  speaker_levels?: Record<string, number> | null;
 }
 export interface LayoutElement {
   id: string;
@@ -35,11 +38,31 @@ export interface LayoutElement {
   mute: boolean;
   binaural_mode: "off" | "near" | "mid" | "far";
   linked_element_id: string | null;
+  mode: "point" | "speakers";
+  speaker_levels: Record<string, number>;
+  diffuse: number;
+  sub_send: number;
+  keep_in_mains: boolean;
+  fx: Record<string, unknown>;
+  sends: { space_id: string; amount: number }[];
   inserts: LayoutInsert[];
+  keyframes: LayoutKeyframe[];
+}
+export interface LayoutSpace {
+  id: string;
+  name: string;
+  plugin_id: string;
+  params: Record<string, number>;
+  inserts: LayoutInsert[];
+  speaker_levels: Record<string, number>;
+  tail_travel: number;
+  gain_db: number;
+  mute: boolean;
   keyframes: LayoutKeyframe[];
 }
 export interface LayoutJson {
   schema: typeof LAYOUT_SCHEMA;
+  speaker_layout: typeof SPEAKER_LAYOUT;
   song: {
     id: string;
     title: string;
@@ -49,19 +72,44 @@ export interface LayoutJson {
     stems_folder: string;
     output_folder: string;
     stereo_reference_path: string | null;
+    bpm: number;
+    sections: { name: string; start_s: number; end_s: number }[];
+    master_fx: { limiter_on: boolean; ceiling_dbtp: number };
     master_inserts: LayoutInsert[];
   };
   elements: LayoutElement[];
+  spaces: LayoutSpace[];
+  monitor: unknown;
 }
 
-type SongLike = Pick<Song, "id" | "title" | "artist" | "sample_rate" | "bed_format" | "stems_folder" | "output_folder" | "stereo_reference_path"> & { master_inserts?: Song["master_inserts"] };
+type SongLike = Pick<Song, "id" | "title" | "artist" | "sample_rate" | "bed_format" | "stems_folder" | "output_folder" | "stereo_reference_path"> & Partial<Pick<Song, "master_inserts" | "bpm" | "master_fx">>;
 const cleanInserts = (l: readonly LayoutInsert[] | null | undefined): LayoutInsert[] => (l ?? []).map((i) => ({ plugin_id: i.plugin_id, name: i.name, params: { ...i.params }, bypass: i.bypass }));
+const keyOut = (k: Keyframe | SpaceKeyframe): LayoutKeyframe => ({
+  time_s: k.time_s,
+  x: k.x,
+  y: k.y,
+  z: k.z,
+  size: k.size,
+  gain_db: k.gain_db,
+  interp: k.interp,
+  ...(k.speaker_levels ? { speaker_levels: cleanLevels(k.speaker_levels) as Record<string, number> } : {}),
+});
 
-export function buildLayout(song: SongLike, elements: readonly Element[], stems: readonly Pick<Stem, "id" | "file_name">[], keyframes: readonly Keyframe[]): LayoutJson {
+export interface LayoutExtras {
+  spaces?: readonly Space[];
+  spaceKeyframes?: readonly SpaceKeyframe[];
+  sends?: readonly Send[];
+  sections?: readonly Section[];
+  monitor?: unknown;
+}
+
+export function buildLayout(song: SongLike, elements: readonly Element[], stems: readonly Pick<Stem, "id" | "file_name">[], keyframes: readonly Keyframe[], extras: LayoutExtras = {}): LayoutJson {
   const stemName = new Map(stems.map((s) => [s.id, s.file_name]));
   const sorted = [...elements].sort((a, b) => a.sort_order - b.sort_order);
+  const byTime = <T extends { time_s: number }>(l: T[]) => l.sort((a, b) => a.time_s - b.time_s);
   return {
     schema: LAYOUT_SCHEMA,
+    speaker_layout: SPEAKER_LAYOUT,
     song: {
       id: song.id,
       title: song.title,
@@ -71,6 +119,9 @@ export function buildLayout(song: SongLike, elements: readonly Element[], stems:
       stems_folder: song.stems_folder,
       output_folder: song.output_folder,
       stereo_reference_path: song.stereo_reference_path,
+      bpm: song.bpm ?? 120,
+      sections: [...(extras.sections ?? [])].sort((a, b) => a.start_s - b.start_s).map((s) => ({ name: s.name, start_s: s.start_s, end_s: s.end_s })),
+      master_fx: readMasterFx(song.master_fx),
       master_inserts: cleanInserts(song.master_inserts),
     },
     elements: sorted.map((e) => ({
@@ -88,12 +139,31 @@ export function buildLayout(song: SongLike, elements: readonly Element[], stems:
       mute: e.mute,
       binaural_mode: e.binaural_mode,
       linked_element_id: e.linked_element_id,
+      mode: e.mode ?? "point",
+      speaker_levels: cleanLevels(e.speaker_levels) as Record<string, number>,
+      diffuse: e.diffuse ?? 0,
+      sub_send: e.sub_send ?? 0,
+      keep_in_mains: e.keep_in_mains ?? true,
+      fx: readTone(e.fx) as unknown as Record<string, unknown>,
+      sends: (extras.sends ?? []).filter((s) => s.element_id === e.id && s.amount > 0).map((s) => ({ space_id: s.space_id, amount: s.amount })),
       inserts: cleanInserts(e.inserts),
-      keyframes: keyframes
-        .filter((k) => k.element_id === e.id)
-        .sort((a, b) => a.time_s - b.time_s)
-        .map((k) => ({ time_s: k.time_s, x: k.x, y: k.y, z: k.z, size: k.size, gain_db: k.gain_db, interp: k.interp })),
+      keyframes: byTime(keyframes.filter((k) => k.element_id === e.id).map(keyOut)),
     })),
+    spaces: [...(extras.spaces ?? [])]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        plugin_id: s.plugin_id,
+        params: { ...s.params },
+        inserts: cleanInserts(s.inserts),
+        speaker_levels: cleanLevels(s.speaker_levels) as Record<string, number>,
+        tail_travel: s.tail_travel,
+        gain_db: s.gain_db,
+        mute: s.mute,
+        keyframes: byTime((extras.spaceKeyframes ?? []).filter((k) => k.space_id === s.id).map(keyOut)),
+      })),
+    monitor: extras.monitor ?? null,
   };
 }
 
@@ -104,8 +174,10 @@ const pose = {
   size: z.number().min(0).max(1),
   gain_db: z.number().min(-60).max(12),
 };
-const insertSchema = z.object({ plugin_id: z.string().min(1), name: z.string(), params: z.record(z.string(), z.number().min(0).max(1)), bypass: z.boolean() });
-const keyframeSchema = z.object({ time_s: z.number().min(0), ...pose, interp: z.enum(["linear", "jump"]) });
+const unit = z.number().min(0).max(1);
+const levels = z.record(z.string(), unit);
+const insertSchema = z.object({ plugin_id: z.string().min(1), name: z.string(), params: z.record(z.string(), unit), bypass: z.boolean() });
+const keyframeSchema = z.object({ time_s: z.number().min(0), ...pose, interp: z.enum(["linear", "jump"]), speaker_levels: levels.nullable().optional() });
 const elementSchema = z
   .object({
     id: z.string().min(1),
@@ -118,12 +190,32 @@ const elementSchema = z
     mute: z.boolean(),
     binaural_mode: z.enum(["off", "near", "mid", "far"]),
     linked_element_id: z.string().nullable(),
+    mode: z.enum(["point", "speakers"]).default("point"),
+    speaker_levels: levels.default({}),
+    diffuse: unit.default(0),
+    sub_send: unit.default(0),
+    keep_in_mains: z.boolean().default(true),
+    fx: z.record(z.string(), z.unknown()).default({}),
+    sends: z.array(z.object({ space_id: z.string(), amount: unit })).default([]),
     inserts: z.array(insertSchema).default([]),
     keyframes: z.array(keyframeSchema),
   })
   .refine((e) => (e.kind === "bed") === (e.bed_channel !== null), { message: "bed_channel is required for beds and must be null for objects" });
+const spaceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  plugin_id: z.string().min(1),
+  params: z.record(z.string(), unit).default({}),
+  inserts: z.array(insertSchema).default([]),
+  speaker_levels: levels.default({}),
+  tail_travel: unit.default(0.3),
+  gain_db: z.number().min(-60).max(12).default(0),
+  mute: z.boolean().default(false),
+  keyframes: z.array(keyframeSchema).default([]),
+});
 const layoutSchema = z.object({
   schema: z.union([z.literal(LAYOUT_SCHEMA), z.literal(LEGACY_LAYOUT_SCHEMA)]),
+  speaker_layout: z.literal(SPEAKER_LAYOUT).default(SPEAKER_LAYOUT),
   song: z.object({
     id: z.string(),
     title: z.string(),
@@ -133,9 +225,14 @@ const layoutSchema = z.object({
     stems_folder: z.string(),
     output_folder: z.string(),
     stereo_reference_path: z.string().nullable(),
+    bpm: z.number().positive().max(400).default(120),
+    sections: z.array(z.object({ name: z.string(), start_s: z.number().min(0), end_s: z.number().min(0) })).default([]),
+    master_fx: z.object({ limiter_on: z.boolean(), ceiling_dbtp: z.number() }).default({ limiter_on: false, ceiling_dbtp: -1 }),
     master_inserts: z.array(insertSchema).default([]),
   }),
   elements: z.array(elementSchema),
+  spaces: z.array(spaceSchema).default([]),
+  monitor: z.unknown().optional(),
 });
 
 export function parseLayout(input: unknown): { ok: true; layout: LayoutJson } | { ok: false; error: string } {
@@ -153,26 +250,30 @@ export function parseLayout(input: unknown): { ok: true; layout: LayoutJson } | 
     return { ok: false, error: issue ? `${issue.path.join(".") || "layout"}: ${issue.message}` : "Invalid layout." };
   }
   const ids = new Set(r.data.elements.map((e) => e.id));
+  const spaceIds = new Set(r.data.spaces.map((s) => s.id));
   for (const e of r.data.elements) {
     if (e.linked_element_id && !ids.has(e.linked_element_id)) return { ok: false, error: `Element ${e.name}: linked_element_id points to a missing element.` };
+    for (const s of e.sends) if (!spaceIds.has(s.space_id)) return { ok: false, error: `Element ${e.name}: a send points to a missing space.` };
   }
-  // v1 files are upgraded: missing inserts become empty chains.
-  return { ok: true, layout: { ...(r.data as unknown as LayoutJson), schema: LAYOUT_SCHEMA } };
+  // v1 files are upgraded: every new field takes its default.
+  return { ok: true, layout: { ...(r.data as unknown as LayoutJson), schema: LAYOUT_SCHEMA, monitor: r.data.monitor ?? null } };
 }
 
 /**
- * Turn a parsed layout into fresh rows for a song. New ids are generated; links and stems are remapped.
+ * Turn a parsed layout into fresh rows for a song. New ids are generated; links, sends and stems are remapped.
  * Stems are matched by file name; unmatched stem files are reported.
  */
 export function layoutToRows(
   layout: LayoutJson,
   ctx: { songId: string; userId: string; stems: readonly Pick<Stem, "id" | "file_name">[]; newId: () => string; palette: readonly string[] },
-): { elements: Element[]; keyframes: Keyframe[]; missingStems: string[] } {
+): { elements: Element[]; keyframes: Keyframe[]; spaces: Space[]; spaceKeyframes: SpaceKeyframe[]; sends: Send[]; sections: Section[]; missingStems: string[] } {
   const idMap = new Map(layout.elements.map((e) => [e.id, ctx.newId()]));
+  const spaceMap = new Map(layout.spaces.map((s) => [s.id, ctx.newId()]));
   const stemByName = new Map(ctx.stems.map((s) => [s.file_name, s.id]));
   const missing = new Set<string>();
   const elements: Element[] = [];
   const keyframes: Keyframe[] = [];
+  const sends: Send[] = [];
   layout.elements.forEach((e, i) => {
     const id = idMap.get(e.id)!;
     let stemId: string | null = null;
@@ -201,8 +302,23 @@ export function layoutToRows(
       colour: ctx.palette[i % ctx.palette.length] ?? "#f5a524",
       sort_order: i,
       inserts: cleanInserts(e.inserts),
+      mode: e.mode,
+      speaker_levels: cleanLevels(e.speaker_levels) as Record<string, number>,
+      diffuse: e.diffuse,
+      sub_send: e.sub_send,
+      keep_in_mains: e.keep_in_mains,
+      fx: e.fx,
     });
-    for (const k of e.keyframes) keyframes.push({ id: ctx.newId(), element_id: id, user_id: ctx.userId, ...k });
+    for (const k of e.keyframes) keyframes.push({ id: ctx.newId(), element_id: id, user_id: ctx.userId, move_id: null, ...k, speaker_levels: k.speaker_levels ?? null });
+    for (const s of e.sends) sends.push({ id: ctx.newId(), element_id: id, space_id: spaceMap.get(s.space_id)!, user_id: ctx.userId, amount: s.amount });
   });
-  return { elements, keyframes, missingStems: [...missing] };
+  const spaces: Space[] = [];
+  const spaceKeyframes: SpaceKeyframe[] = [];
+  layout.spaces.forEach((s, i) => {
+    const id = spaceMap.get(s.id)!;
+    spaces.push({ id, song_id: ctx.songId, user_id: ctx.userId, name: s.name, plugin_id: s.plugin_id, params: s.params, inserts: cleanInserts(s.inserts), speaker_levels: s.speaker_levels, tail_travel: s.tail_travel, gain_db: s.gain_db, mute: s.mute, colour: "#7dd3fc", sort_order: i });
+    for (const k of s.keyframes) spaceKeyframes.push({ id: ctx.newId(), space_id: id, user_id: ctx.userId, move_id: null, ...k, speaker_levels: k.speaker_levels ?? null });
+  });
+  const sections: Section[] = layout.song.sections.filter((s) => s.end_s > s.start_s).map((s, i) => ({ id: ctx.newId(), song_id: ctx.songId, user_id: ctx.userId, name: s.name, start_s: s.start_s, end_s: s.end_s, colour: ctx.palette[i % ctx.palette.length] ?? "#f5a524" }));
+  return { elements, keyframes, spaces, spaceKeyframes, sends, sections, missingStems: [...missing] };
 }

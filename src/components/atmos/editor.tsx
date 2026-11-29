@@ -3,35 +3,32 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { SongBundle } from "@/lib/atmos/queries";
-import { poseAt } from "@/lib/atmos/interp";
-import type { Element, Keyframe, Pose, Song, Stem } from "@/lib/atmos/types";
+import { levelsAt, poseAt } from "@/lib/atmos/interp";
+import { SPACE_POSE, type Scene } from "@/lib/atmos/ops";
+import type { Element, Keyframe, Move, Pose, Section, Send, Song, Space, SpaceKeyframe, Stem } from "@/lib/atmos/types";
 
-interface Snapshot {
-  elements: Element[];
-  keyframes: Keyframe[];
-}
+export type Snapshot = Required<Scene>;
 
 export interface Region {
   start: number;
   length: number;
 }
 
-interface EditorCtx {
+interface EditorCtx extends Snapshot {
   song: Song;
   stems: Stem[];
-  elements: Element[];
-  keyframes: Keyframe[];
   userId: string;
   /** Replace the scene and record one undo step. */
-  commit: (fn: (s: Snapshot) => Snapshot) => void;
-  /** Live change during a gesture (drag/slider); call endGesture to record and save. */
-  live: (fn: (s: Snapshot) => Snapshot) => void;
+  commit: (fn: (s: Snapshot) => Scene) => void;
+  /** Live change during a gesture (drag/knob); call endGesture to record and save. */
+  live: (fn: (s: Snapshot) => Scene) => void;
   endGesture: () => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
   saving: boolean;
+  /** Selected element or space ids. */
   selected: string[];
   setSelected: (ids: string[]) => void;
   time: number;
@@ -40,6 +37,9 @@ interface EditorCtx {
   setRegion: (r: Region) => void;
   duration: number;
   poseOf: (el: Element, t?: number) => Pose;
+  levelsOf: (el: Element, t?: number) => Record<string, number>;
+  spaceLevelsOf: (sp: Space, t?: number) => Record<string, number>;
+  updateSong: (patch: Partial<Song>) => void;
 }
 
 const Ctx = createContext<EditorCtx | null>(null);
@@ -52,29 +52,39 @@ export function useEditor() {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+// Upserts parents first, deletes children first.
+const TABLES: { key: keyof Snapshot; table: string }[] = [
+  { key: "sections", table: "sections" },
+  { key: "spaces", table: "spaces" },
+  { key: "elements", table: "elements" },
+  { key: "moves", table: "moves" },
+  { key: "sends", table: "element_sends" },
+  { key: "keyframes", table: "keyframes" },
+  { key: "spaceKeyframes", table: "space_keyframes" },
+];
+
 async function persistDiff(prev: Snapshot, next: Snapshot) {
-  const diff = <T extends { id: string }>(a: T[], b: T[]) => {
-    const am = new Map(a.map((x) => [x.id, x]));
-    const bm = new Map(b.map((x) => [x.id, x]));
-    return {
-      upserts: b.filter((x) => !same(am.get(x.id), x)),
-      deletes: a.filter((x) => !bm.has(x.id)).map((x) => x.id),
-    };
-  };
-  const e = diff(prev.elements, next.elements);
-  const k = diff(prev.keyframes, next.keyframes);
   const check = (r: { error: { message: string } | null }) => {
     if (r.error) throw new Error(r.error.message);
   };
-  if (e.upserts.length) check(await supabase.from("elements").upsert(e.upserts as never));
-  if (k.upserts.length) check(await supabase.from("keyframes").upsert(k.upserts as never));
-  if (k.deletes.length) check(await supabase.from("keyframes").delete().in("id", k.deletes));
-  if (e.deletes.length) check(await supabase.from("elements").delete().in("id", e.deletes));
+  const diffs = TABLES.map(({ key, table }) => {
+    const a = prev[key] as { id: string }[];
+    const b = next[key] as { id: string }[];
+    const am = new Map(a.map((x) => [x.id, x]));
+    const bm = new Set(b.map((x) => x.id));
+    return { table, upserts: b.filter((x) => !same(am.get(x.id), x)), deletes: a.filter((x) => !bm.has(x.id)).map((x) => x.id) };
+  });
+  for (const d of [...diffs].reverse()) if (d.deletes.length) check(await supabase.from(d.table as "elements").delete().in("id", d.deletes));
+  for (const d of diffs) if (d.upserts.length) check(await supabase.from(d.table as "elements").upsert(d.upserts as never));
 }
+
+const fill = (s: Scene): Snapshot => ({ elements: s.elements, keyframes: s.keyframes, spaces: s.spaces ?? [], spaceKeyframes: s.spaceKeyframes ?? [], sends: s.sends ?? [], sections: s.sections ?? [], moves: s.moves ?? [] });
+const fromBundle = (b: SongBundle): Snapshot => fill(b);
 
 export function EditorProvider({ bundle, userId, children }: { bundle: SongBundle; userId: string; children: ReactNode }) {
   const qc = useQueryClient();
-  const [present, setPresent] = useState<Snapshot>({ elements: bundle.elements, keyframes: bundle.keyframes });
+  const [present, setPresent] = useState<Snapshot>(() => fromBundle(bundle));
+  const [song, setSong] = useState<Song>(bundle.song);
   const pastRef = useRef<Snapshot[]>([]);
   const futureRef = useRef<Snapshot[]>([]);
   const [, bump] = useState(0);
@@ -84,9 +94,10 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     bump((n) => n + 1);
   };
   const [saving, setSaving] = useState(false);
+  const pending = useRef(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [time, setTime] = useState(0);
-  const duration = Math.max(bundle.song.duration_s ?? 0, ...bundle.stems.map((s) => s.duration_s ?? 0), 1);
+  const duration = Math.max(song.duration_s ?? 0, ...bundle.stems.map((s) => s.duration_s ?? 0), 1);
   const [region, setRegionRaw] = useState<Region>({ start: 0, length: Math.min(30, duration) });
   const presentRef = useRef(present);
   presentRef.current = present;
@@ -94,38 +105,42 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
   const gestureStart = useRef<Snapshot | null>(null);
   const queue = useRef(Promise.resolve());
 
-  // Re-seed when the song bundle is refetched with different rows (e.g. after a scan or import).
-  const bundleKey = bundle.song.id;
+  // Re-seed from a refetched bundle (after a scan or import) — but never while local edits are queued or saving.
   useEffect(() => {
-    const snap = { elements: bundle.elements, keyframes: bundle.keyframes };
-    if (!gestureStart.current && !same(snap, savedRef.current)) {
+    const snap = fromBundle(bundle);
+    if (gestureStart.current || pending.current > 0 || saving) return;
+    if (!same(snap, savedRef.current)) {
       savedRef.current = snap;
       setPresent(snap);
     }
-  }, [bundleKey, bundle.elements, bundle.keyframes]);
+    setSong(bundle.song);
+  }, [bundle, saving]);
 
   const save = useCallback(
     (next: Snapshot) => {
+      pending.current++;
       setSaving(true);
       queue.current = queue.current
         .then(async () => {
-          const prev = savedRef.current;
-          await persistDiff(prev, next);
+          await persistDiff(savedRef.current, next);
           savedRef.current = next;
-          qc.setQueryData(["song", bundle.song.id], (old: SongBundle | null | undefined) => (old ? { ...old, elements: next.elements, keyframes: next.keyframes } : old));
+          qc.setQueryData(["song", bundle.song.id], (old: SongBundle | null | undefined) => (old ? { ...old, ...next } : old));
         })
         .catch((err: unknown) => {
           toast.error("Could not save your change", { description: err instanceof Error ? err.message : String(err) });
         })
-        .finally(() => setSaving(false));
+        .finally(() => {
+          pending.current--;
+          if (pending.current === 0) setSaving(false);
+        });
     },
     [qc, bundle.song.id],
   );
 
   const commit = useCallback(
-    (fn: (s: Snapshot) => Snapshot) => {
+    (fn: (s: Snapshot) => Scene) => {
       const prev = presentRef.current;
-      const next = fn(prev);
+      const next = fill(fn(prev));
       if (same(prev, next)) return;
       pushPast(prev);
       setPresent(next);
@@ -135,9 +150,9 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     [save],
   );
 
-  const live = useCallback((fn: (s: Snapshot) => Snapshot) => {
+  const live = useCallback((fn: (s: Snapshot) => Scene) => {
     if (!gestureStart.current) gestureStart.current = presentRef.current;
-    const next = fn(presentRef.current);
+    const next = fill(fn(presentRef.current));
     presentRef.current = next;
     setPresent(next);
   }, []);
@@ -174,31 +189,38 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     save(next);
   }, [save]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo]);
+  const updateSong = useCallback(
+    (patch: Partial<Song>) => {
+      setSong((s) => ({ ...s, ...patch }));
+      void supabase
+        .from("songs")
+        .update(patch as never)
+        .eq("id", bundle.song.id)
+        .then(({ error }) => {
+          if (error) toast.error("Could not save the song", { description: error.message });
+          else void qc.invalidateQueries({ queryKey: ["songs"] });
+        });
+    },
+    [bundle.song.id, qc],
+  );
 
-  const kfByEl = useMemo(() => {
-    const m = new Map<string, Keyframe[]>();
-    for (const k of present.keyframes) {
-      const l = m.get(k.element_id) ?? [];
+  const group = <K extends { time_s: number }>(list: K[], key: (k: K) => string | null | undefined) => {
+    const m = new Map<string, K[]>();
+    for (const k of list) {
+      const id = key(k);
+      if (!id) continue;
+      const l = m.get(id) ?? [];
       l.push(k);
-      m.set(k.element_id, l);
+      m.set(id, l);
     }
     return m;
-  }, [present.keyframes]);
+  };
+  const kfByEl = useMemo(() => group<Keyframe>(present.keyframes, (k) => k.element_id), [present.keyframes]);
+  const kfBySpace = useMemo(() => group<SpaceKeyframe>(present.spaceKeyframes, (k) => k.space_id), [present.spaceKeyframes]);
 
   const poseOf = useCallback((el: Element, t?: number) => poseAt(el, kfByEl.get(el.id) ?? [], t ?? time), [kfByEl, time]);
+  const levelsOf = useCallback((el: Element, t?: number) => levelsAt(el.speaker_levels ?? {}, kfByEl.get(el.id) ?? [], t ?? time), [kfByEl, time]);
+  const spaceLevelsOf = useCallback((sp: Space, t?: number) => levelsAt(sp.speaker_levels ?? {}, kfBySpace.get(sp.id) ?? [], t ?? time), [kfBySpace, time]);
 
   const setRegion = useCallback(
     (r: Region) => {
@@ -210,10 +232,9 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
   );
 
   const value: EditorCtx = {
-    song: bundle.song,
+    ...present,
+    song,
     stems: bundle.stems,
-    elements: present.elements,
-    keyframes: present.keyframes,
     userId,
     commit,
     live,
@@ -231,6 +252,12 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     setRegion,
     duration,
     poseOf,
+    levelsOf,
+    spaceLevelsOf,
+    updateSong,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
+
+export const spacePose = (sp: Space): Pose => ({ ...SPACE_POSE, gain_db: sp.gain_db });
+export type { Move, Section, Send };
