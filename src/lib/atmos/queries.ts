@@ -58,6 +58,8 @@ export const jobsQuery = (songId: string) =>
     queryKey: ["jobs", songId],
     queryFn: async () =>
       must(await supabase.from("jobs").select("id,user_id,song_id,type,status,progress,message,params,report,claimed_by,created_at,started_at,finished_at").eq("song_id", songId).order("created_at", { ascending: false }).limit(50)) as unknown as Job[],
+    // Realtime pushes changes; this poll is a fallback while a job is active.
+    refetchInterval: (q) => ((q.state.data ?? []).some((j) => j.status === "queued" || j.status === "running") ? 4000 : false),
   });
 
 export interface JobOutput {
