@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { elementsForStem, stereoMixStart } from "@/lib/atmos/factory";
 import { estimatePoint, normalise, setZoneLevel, stereoSplit, toggleSpeaker, zoneLevel } from "@/lib/atmos/footprint";
-import { levelsAt } from "@/lib/atmos/interp";
+import { levelsAt, poseAt } from "@/lib/atmos/interp";
 import { canTransition } from "@/lib/atmos/jobs";
 import { buildLayout, layoutToRows, parseLayout } from "@/lib/atmos/layout";
 import { seedProfiles } from "@/lib/atmos/monitor";
 import { generateMoveKeyframes, KEYS_PER_PERIOD, type MoveLike } from "@/lib/atmos/moves";
-import { applyMove, deleteElement, moveGroup, setSend } from "@/lib/atmos/ops";
+import { applyMove, deleteElement, deleteMove, moveGroup, setSend } from "@/lib/atmos/ops";
 import { chipPatch } from "@/lib/atmos/placement";
 import { BED_POSITIONS, SPEAKERS } from "@/lib/atmos/speakers";
 import { barsBeats, secondsPerBar, tapTempo } from "@/lib/atmos/timecode";
@@ -126,11 +126,53 @@ describe("moves to keyframes", () => {
     const m: Move = { ...move, song_id: "s1", user_id: "u1", target_type: "element", target_id: l!.id } as Move;
     const once = applyMove({ elements: [l!, r!], keyframes: [] }, m, 120, newId);
     const twice = applyMove(once, { ...m, period_bars: 4 }, 120, newId);
-    expect(once.keyframes.filter((k) => k.element_id === l!.id)).toHaveLength(17);
-    expect(twice.keyframes.filter((k) => k.element_id === l!.id)).toHaveLength(9);
-    const lk = twice.keyframes.filter((k) => k.element_id === l!.id);
-    const rk = twice.keyframes.filter((k) => k.element_id === r!.id);
+    // path keys plus one rest key before and one after the move
+    const path = (s: typeof once, id: string) => s.keyframes.filter((k) => k.element_id === id && k.time_s >= 10 && k.time_s <= 18);
+    expect(path(once, l!.id)).toHaveLength(17);
+    expect(once.keyframes.filter((k) => k.element_id === l!.id)).toHaveLength(19);
+    expect(path(twice, l!.id)).toHaveLength(9);
+    expect(twice.keyframes.filter((k) => k.element_id === l!.id)).toHaveLength(11);
+    const lk = path(twice, l!.id);
+    const rk = path(twice, r!.id);
     expect(rk[2]!.x).toBeCloseTo(-lk[2]!.x);
+  });
+  it("a moved sound rests at its own place before the move and returns to it after", () => {
+    const [el] = elementsForStem({ id: "st", file_name: "SYN.wav", channels: 1 }, { mode: "mono" }, ctx);
+    const home = { ...el!, x: 0.8, y: -0.2, z: 0 };
+    const m: Move = { ...move, song_id: "s1", user_id: "u1", target_type: "element", target_id: home.id } as Move;
+    const s = applyMove({ elements: [home], keyframes: [] }, m, 120, newId);
+    const at = (t: number) => poseAt(home, s.keyframes, t);
+    expect(at(0)).toMatchObject({ x: 0.8, y: -0.2 });
+    expect(at(9.9)).toMatchObject({ x: 0.8, y: -0.2 });
+    expect(at(10).y).toBeCloseTo(1); // on the circle from the first instant of the move
+    expect(at(14).y).toBeCloseTo(1);
+    expect(at(18.5).x).toBeCloseTo(0.8); // glided home within a quarter bar (0.5 s at 120)
+    expect(at(60)).toMatchObject({ x: 0.8, y: -0.2 });
+  });
+  it("back-to-back moves do not drop a rest key inside each other, and deleting one restores the other's", () => {
+    const [el] = elementsForStem({ id: "st", file_name: "SYN.wav", channels: 1 }, { mode: "mono" }, ctx);
+    const home = { ...el!, x: 0.8, y: -0.2, z: 0 };
+    const a: Move = { ...move, id: "a", song_id: "s1", user_id: "u1", target_type: "element", target_id: home.id } as Move;
+    const b: Move = { ...a, id: "b", preset: "ping_pong", start_s: 18, end_s: 26 };
+    let s = applyMove({ elements: [home], keyframes: [] }, a, 120, newId);
+    s = applyMove(s, b, 120, newId);
+    const times = (id: string) => s.keyframes.filter((k) => k.move_id === id).map((k) => k.time_s);
+    expect(Math.max(...times("a"))).toBe(18); // no rest key of a inside b
+    expect(Math.min(...times("b"))).toBe(18); // no rest key of b inside a
+    expect(Math.min(...times("a"))).toBeCloseTo(9.999);
+    expect(Math.max(...times("b"))).toBeCloseTo(26.5);
+    s = deleteMove(s, "b", 120, newId);
+    expect(s.keyframes.every((k) => k.move_id === "a")).toBe(true);
+    expect(Math.max(...times("a"))).toBeCloseTo(18.5);
+    expect(poseAt(home, s.keyframes, 40)).toMatchObject({ x: 0.8, y: -0.2 });
+  });
+  it("hand-made keyframes are never touched or overridden by rest keys", () => {
+    const [el] = elementsForStem({ id: "st", file_name: "SYN.wav", channels: 1 }, { mode: "mono" }, ctx);
+    const mine = { id: "mine", element_id: el!.id, user_id: "u1", time_s: 2, x: -1, y: 0, z: 0, size: 0, gain_db: 0, interp: "linear" as const, move_id: null };
+    const m: Move = { ...move, song_id: "s1", user_id: "u1", target_type: "element", target_id: el!.id } as Move;
+    const s = applyMove({ elements: [el!], keyframes: [mine] }, m, 120, newId);
+    expect(s.keyframes.find((k) => k.id === "mine")).toEqual(mine);
+    expect(s.keyframes.filter((k) => k.move_id === "m1")).toHaveLength(17);
   });
   it("deleting an element removes its moves, sends and keyframes", () => {
     const [el] = elementsForStem({ id: "st", file_name: "V.wav", channels: 1 }, { mode: "mono" }, ctx);

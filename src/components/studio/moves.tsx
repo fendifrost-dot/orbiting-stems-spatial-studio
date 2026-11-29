@@ -167,7 +167,7 @@ export function MovesTab({ target, colour }: { target: { type: "element" | "spac
             <div className="truncate text-sm">{presetLabel(m.preset)}</div>
             <div className="font-mono text-[10px] text-muted-foreground tabular-nums">{fmtTime(m.start_s)}–{fmtTime(m.end_s)} · every {m.period_bars} bar{m.period_bars > 1 ? "s" : ""}</div>
           </button>
-          <button type="button" aria-label={`Delete move ${presetLabel(m.preset)}`} className="flex size-9 items-center justify-center text-muted-foreground hover:text-destructive" onClick={() => ed.commit((s) => deleteMove(s, m.id))}><Trash2 className="size-4" /></button>
+          <button type="button" aria-label={`Delete move ${presetLabel(m.preset)}`} className="flex size-9 items-center justify-center text-muted-foreground hover:text-destructive" onClick={() => ed.commit((s) => deleteMove(s, m.id, ed.song.bpm, () => crypto.randomUUID()))}><Trash2 className="size-4" /></button>
         </div>
       ))}
       <AddMoveDialog key={edit?.id ?? "new"} open={open} onOpenChange={setOpen} target={target} colour={colour} edit={edit} />
