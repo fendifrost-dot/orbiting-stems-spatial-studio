@@ -66,3 +66,23 @@ export function elementsForStem(stem: Pick<Stem, "id" | "file_name" | "channels"
   }
   return [{ ...b, id: ctx.newId(), name, kind: "bed", bed_channel: entry.channel, stem_channel: "mono", ...BED_POSITIONS[entry.channel] }];
 }
+
+/**
+ * "Start from my stereo mix": one element per stem so the room first sounds like the stereo record.
+ * Stereo stems: a linked front pair at L/R. Mono stems: a dot at the front centre. Sub 0, no sends.
+ */
+export function stereoMixStart(stems: readonly Pick<Stem, "id" | "file_name" | "channels">[], ctx: Omit<Ctx, "startOrder">): Element[] {
+  const out: Element[] = [];
+  stems.forEach((st, i) => {
+    const made = elementsForStem(st, st.channels === 2 ? { mode: "pair", width: 1 } : { mode: "mono" }, { ...ctx, startOrder: out.length });
+    for (const m of made) {
+      m.y = 1;
+      m.z = 0;
+      m.x = m.stem_channel === "L" ? -1 : m.stem_channel === "R" ? 1 : 0;
+      m.sub_send = 0;
+      m.colour = PALETTE[i % PALETTE.length] ?? m.colour;
+    }
+    out.push(...made);
+  });
+  return out;
+}

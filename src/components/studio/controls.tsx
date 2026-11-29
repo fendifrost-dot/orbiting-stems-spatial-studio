@@ -17,7 +17,7 @@ function useDrag(onDelta: (dy: number, fine: boolean) => void, onEnd: () => void
       onPointerDown: (e: React.PointerEvent) => {
         e.preventDefault();
         e.stopPropagation();
-        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        e.currentTarget.setPointerCapture(e.pointerId);
         last.current = e.clientY;
         setActive(true);
       },
@@ -51,7 +51,7 @@ export interface KnobProps {
   onCommit?: () => void;
   label?: string;
   size?: number;
-  colour?: string;
+  colour?: string | undefined;
   format?: (v: number) => string;
   className?: string;
   bipolar?: boolean;
@@ -134,7 +134,7 @@ export function Meter({ level, peak, className, horizontal }: { level: number; p
 }
 
 /** Vertical fader with an optional meter beside it. */
-export function VFader({ value, min, max, defaultValue, onChange, onCommit, label, height = 120, meter, colour, format = (v) => v.toFixed(1) }: { value: number; min: number; max: number; defaultValue?: number; onChange: (v: number) => void; onCommit?: () => void; label?: string; height?: number; meter?: number; colour?: string; format?: (v: number) => string }) {
+export function VFader({ value, min, max, defaultValue, onChange, onCommit, label, height = 120, meter, colour, format = (v) => v.toFixed(1) }: { value: number; min: number; max: number; defaultValue?: number; onChange: (v: number) => void; onCommit?: () => void; label?: string; height?: number; meter?: number; colour?: string | undefined; format?: (v: number) => string }) {
   const range = max - min;
   const cur = useRef(value);
   cur.current = value;
@@ -228,7 +228,7 @@ export function HFader({ value, min, max, defaultValue, onChange, onCommit, labe
       }}
       onPointerDown={(e) => {
         e.stopPropagation();
-        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+        e.currentTarget.setPointerCapture(e.pointerId);
         dragging.current = true;
         setActive(true);
         onChange(fromX(e.clientX));

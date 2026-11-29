@@ -45,11 +45,11 @@ export function Stage({ compact = false }: { compact?: boolean }) {
   const feeds = computeFeeds({ elements: ed.elements, spaces: ed.spaces, sends: ed.sends, poseOf: (e) => ed.poseOf(e), levelsOf: (e) => ed.levelsOf(e), spaceLevelsOf: (s) => ed.spaceLevelsOf(s), levelOf: pb.levelOf, only: sel });
 
   // --- dragging dots, stretch handles and footprint amounts
-  const drag = useRef<{ kind: "move" | "size" | "level"; id: string; start: { x: number; y: number }; startScene: typeof ed; ids: string[]; speaker?: SpeakerId; startLevel?: number; moved: boolean } | null>(null);
+  const drag = useRef<{ kind: "move" | "size" | "level"; id: string; start: { x: number; y: number }; startScene: typeof ed; ids: string[]; speaker?: SpeakerId | undefined; startLevel?: number | undefined; moved: boolean } | null>(null);
   const onDotDown = (e: React.PointerEvent, el: Element, kind: "move" | "size") => {
     e.stopPropagation();
     if (!svgRef.current) return;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
     const ids = ed.selected.includes(el.id) && ed.selected.length > 1 ? ed.selected : [el.id];
     if (!ed.selected.includes(el.id) || ed.selected.length === 1) ed.setSelected([el.id]);
     const p = svgPoint(svgRef.current, e);
@@ -91,7 +91,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
     e.stopPropagation();
     if (!svgRef.current) return;
     if (footprintTarget && (footprintTarget.levels[s.id] ?? 0) > 0 && !ui.tilt) {
-      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+      e.currentTarget.setPointerCapture(e.pointerId);
       const p = svgPoint(svgRef.current, e);
       drag.current = { kind: "level", id: s.id, start: { x: p.x, y: p.y }, startScene: ed, ids: [], speaker: s.id, startLevel: footprintTarget.levels[s.id], moved: false };
     }
@@ -150,7 +150,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
           {/* above ring */}
           <rect x={-ABOVE} y={-ABOVE} width={ABOVE * 2} height={ABOVE * 2} rx={0.03} fill="none" stroke="var(--above)" strokeOpacity={0.35} strokeWidth={0.006} strokeDasharray="0.03 0.02" />
           <text x={-ABOVE + 0.02} y={-ABOVE + 0.06} fontSize={0.045} fill="var(--above)" opacity={0.6} className="font-mono">ABOVE</text>
-          <text x={-1.08} y={-1.04} fontSize={0.045} fill="var(--muted-foreground)" className="font-mono">EAR LEVEL</text>
+          <text x={-1.08} y={1.1} fontSize={0.045} fill="var(--muted-foreground)" className="font-mono">EAR LEVEL</text>
           <text x={0} y={-1.32} fontSize={0.05} fill="var(--muted-foreground)" textAnchor="middle" className="font-mono">FRONT</text>
 
           {/* spaces as soft clouds */}
@@ -325,7 +325,7 @@ function Elevation() {
         <circle cx={0} cy={0} r={0.06} fill="var(--raised)" stroke="var(--muted-foreground)" strokeWidth={0.008} />
         {objs.map((el) => {
           const p = ed.poseOf(el);
-          return <circle key={el.id} aria-label={`Height of ${el.name}`} cx={p.x} cy={-p.z} r={0.06} fill={el.colour} opacity={ed.selected.length && !ed.selected.includes(el.id) ? 0.25 : 1} className="cursor-ns-resize" onPointerDown={(e) => { e.stopPropagation(); (e.currentTarget as Element).setPointerCapture(e.pointerId); ed.setSelected([el.id]); setDragId(el.id); }} />;
+          return <circle key={el.id} aria-label={`Height of ${el.name}`} cx={p.x} cy={-p.z} r={0.06} fill={el.colour} opacity={ed.selected.length && !ed.selected.includes(el.id) ? 0.25 : 1} className="cursor-ns-resize" onPointerDown={(e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); ed.setSelected([el.id]); setDragId(el.id); }} />;
         })}
       </svg>
     </div>
@@ -348,7 +348,7 @@ function Chips({ el }: { el: Element }) {
               const patch: Partial<Element> = { mode: p.mode, speaker_levels: p.speaker_levels as Record<string, number> };
               let next = updateElement(s, el.id, patch);
               if (el.linked_element_id) next = updateElement(next, el.linked_element_id, patch);
-              if (p.x !== undefined) next = editPose(next, el.id, { x: p.x, y: p.y, z: p.z, size: p.size }, { time: ed.time, mirror: false, newId: () => crypto.randomUUID() });
+              if (p.x !== undefined) next = editPose(next, el.id, { x: p.x, y: p.y ?? 0, z: p.z ?? 0, size: p.size ?? 0 }, { time: ed.time, mirror: false, newId: () => crypto.randomUUID() });
               return next;
             });
           }}

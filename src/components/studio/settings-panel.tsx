@@ -1,4 +1,3 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Copy, KeyRound } from "lucide-react";
@@ -11,20 +10,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { OWNER_ID } from "@/lib/atmos/owner";
+import { Lbl } from "./controls";
+import { MonitoringSettings } from "./monitoring";
+import { ENGINE_FRESH_S } from "./transport";
 
-export const Route = createFileRoute("/_authenticated/settings")({
-  head: () => ({
-    meta: [
-      { title: "Settings — Stem to Atmos" },
-      { name: "description", content: "Engine status and worker tokens." },
-      { property: "og:title", content: "Settings — Stem to Atmos" },
-      { property: "og:description", content: "Engine status and worker tokens." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  component: SettingsPage,
-});
 
 const PROJECT_ID = "c11f58cd-c6fc-4834-84d3-9743918d5886";
 const API_URLS = [
@@ -37,8 +27,7 @@ function copy(text: string, what = "Copied") {
   toast.success(what);
 }
 
-function SettingsPage() {
-  const { user } = Route.useRouteContext();
+function EngineSettings() {
   const qc = useQueryClient();
   const { data: workers = [] } = useQuery(workersQuery());
   const { data: tokens = [] } = useQuery(tokensQuery());
@@ -49,7 +38,7 @@ function SettingsPage() {
     mutationFn: async () => {
       const token = generateToken();
       const token_hash = await sha256Hex(token);
-      const { error } = await supabase.from("worker_tokens").insert({ name: name.trim() || "Worker", token_hash, user_id: user.id });
+      const { error } = await supabase.from("worker_tokens").insert({ name: name.trim() || "Worker", token_hash, user_id: OWNER_ID });
       if (error) throw error;
       return token;
     },
@@ -69,15 +58,13 @@ function SettingsPage() {
   });
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
-      <h1 className="text-2xl font-semibold">Settings</h1>
-
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-        <h2 className="font-semibold">Engine status</h2>
+    <div className="divide-y divide-border">
+      <section className="space-y-3 p-4">
+        <Lbl>Engine status</Lbl>
         {workers.length === 0 ? <p className="text-sm text-muted-foreground">No engine has checked in yet. Create a token below and start the worker on your Mac.</p> : null}
         <ul className="divide-y divide-border">
           {workers.map((w) => {
-            const online = Date.now() - new Date(w.last_seen_at).getTime() < 60_000;
+            const online = Date.now() - new Date(w.last_seen_at).getTime() < ENGINE_FRESH_S * 1000;
             return (
               <li key={w.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2">
                 <div className="min-w-0">
@@ -93,8 +80,8 @@ function SettingsPage() {
         </ul>
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-        <h2 className="font-semibold">Worker connection</h2>
+      <section className="space-y-3 p-4">
+        <Lbl>Worker connection</Lbl>
         <p className="text-sm text-muted-foreground">Your engine sends POST requests with a JSON body {"{action, …}"} and the header “Authorization: Bearer &lt;token&gt;”.</p>
         {API_URLS.map((u) => (
           <div key={u.url} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
@@ -107,8 +94,8 @@ function SettingsPage() {
         ))}
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-        <h2 className="font-semibold">Worker tokens</h2>
+      <section className="space-y-3 p-4">
+        <Lbl>Worker tokens</Lbl>
         <div className="flex gap-2">
           <Input aria-label="Token name" value={name} onChange={(e) => setName(e.target.value)} className="h-11 text-base sm:text-sm" />
           <Button className="h-11 shrink-0" onClick={() => create.mutate()} disabled={create.isPending}><KeyRound className="size-4" /> Create worker token</Button>
@@ -143,6 +130,20 @@ function SettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </div>
+  );
+}
+
+export function SettingsPanel() {
+  const [tab, setTab] = useState<"engine" | "monitoring">("engine");
+  return (
+    <div>
+      <div role="tablist" className="flex border-b border-border">
+        {(["engine", "monitoring"] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => setTab(t)} className={cn("h-10 px-4 font-mono text-[10px] tracking-widest uppercase", tab === t ? "text-foreground shadow-[inset_0_-2px_0_var(--primary)]" : "text-muted-foreground")}>{t}</button>
+        ))}
+      </div>
+      {tab === "engine" ? <EngineSettings /> : <MonitoringSettings />}
+    </div>
   );
 }

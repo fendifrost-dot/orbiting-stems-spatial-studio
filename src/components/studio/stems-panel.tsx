@@ -1,21 +1,18 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FolderSearch } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { bedChannelsFor, canAddObjects, countUsage } from "@/lib/atmos/counters";
-import { elementsForStem, type EntryMode } from "@/lib/atmos/factory";
+import { elementsForStem, stereoMixStart, type EntryMode } from "@/lib/atmos/factory";
+import { deleteElement } from "@/lib/atmos/ops";
+import { Lbl } from "./controls";
 import type { BedChannel, Stem } from "@/lib/atmos/types";
 import { useEditor } from "@/components/atmos/editor";
-import { UsageCounters } from "@/components/atmos/counters";
 import { MiniWave } from "@/components/atmos/waveform";
 import { fmtDb, fmtTime } from "@/components/atmos/format";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-export const Route = createFileRoute("/_authenticated/songs/$songId/stems")({
-  component: StemsPage,
-});
 
 function currentMode(ed: ReturnType<typeof useEditor>, stem: Stem): string {
   const els = ed.elements.filter((e) => e.stem_id === stem.id);
@@ -25,7 +22,7 @@ function currentMode(ed: ReturnType<typeof useEditor>, stem: Stem): string {
   return els.length === 2 ? "pair" : "mono";
 }
 
-function StemsPage() {
+export function StemsPanel() {
   const ed = useEditor();
   const qc = useQueryClient();
   const scan = useMutation({
@@ -54,31 +51,44 @@ function StemsPage() {
       toast.error("Over the Atmos limit", { description: check.reason });
       return;
     }
-    const removed = new Set(ed.elements.filter((e) => e.stem_id === stem.id).map((e) => e.id));
-    ed.commit((s) => ({ elements: [...others, ...made], keyframes: s.keyframes.filter((k) => !removed.has(k.element_id)) }));
+    const removed = ed.elements.filter((e) => e.stem_id === stem.id).map((e) => e.id);
+    ed.commit((s) => {
+      let n = s as Parameters<typeof deleteElement>[0];
+      for (const id of removed) n = deleteElement(n, id);
+      return { ...n, elements: [...n.elements, ...made] };
+    });
+  }
+
+  function startFromStereo() {
+    if (ed.elements.length && !confirm("Replace every placed sound with a fresh start from your stereo mix? You can undo this.")) return;
+    const made = stereoMixStart(ed.stems, { songId: ed.song.id, userId: ed.userId, newId: () => crypto.randomUUID() });
+    const check = canAddObjects(countUsage([], ed.song.bed_format), made.length);
+    if (!check.ok) return void toast.error("Over the Atmos limit", { description: check.reason });
+    ed.commit((s) => ({ ...s, elements: made, keyframes: [], sends: [], moves: [] }));
+    toast.success(`Placed ${made.length} sounds like your stereo record`, { description: "Spread them out from here." });
   }
 
   const bedChans = bedChannelsFor(ed.song.bed_format);
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-4 px-3 py-4">
+    <div className="space-y-4 p-4">
+      <button type="button" disabled={ed.stems.length === 0} onClick={startFromStereo} className="h-12 w-full rounded-[4px] bg-primary text-sm font-semibold text-primary-foreground disabled:opacity-40">Start from my stereo mix</button>
       <div className="flex flex-wrap items-end gap-3">
         <div className="mr-auto min-w-0">
-          <div className="text-xs text-muted-foreground">Stems folder</div>
+          <Lbl>Stems folder</Lbl>
           <div className="truncate font-mono text-sm">{ed.song.stems_folder || "Not set — open Song settings"}</div>
         </div>
-        <Button className="h-12" onClick={() => scan.mutate()} disabled={scan.isPending}>
+        <Button variant="secondary" className="h-11" onClick={() => scan.mutate()} disabled={scan.isPending}>
           <FolderSearch className="size-5" /> Scan stems folder
         </Button>
       </div>
-      <UsageCounters />
       {ed.stems.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border p-8 text-center text-muted-foreground">
+        <div className="rounded-[4px] border border-dashed border-border p-6 text-center text-muted-foreground">
           No stems yet. Press “Scan stems folder” — your engine reads the folder on your Mac and reports the stems here.
         </div>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+        <ul className="divide-y divide-border overflow-hidden rounded-[4px] border border-border">
           {ed.stems.map((s) => (
-            <li key={s.id} className="grid gap-3 p-3 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_14rem] md:items-center">
+            <li key={s.id} className="grid gap-3 p-3  md:items-center">
               <div className="min-w-0">
                 <div className="truncate font-mono text-sm">{s.file_name}</div>
                 <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
@@ -94,8 +104,8 @@ function StemsPage() {
                 <SelectTrigger className="h-12 w-full" aria-label={`How ${s.file_name} enters the mix`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Not in mix</SelectItem>
-                  <SelectItem value="mono">Mono object</SelectItem>
-                  {s.channels === 2 ? <SelectItem value="pair">Stereo object pair</SelectItem> : null}
+                  <SelectItem value="mono">Mono dot</SelectItem>
+                  {s.channels === 2 ? <SelectItem value="pair">Stereo pair of dots</SelectItem> : null}
                   {s.channels === 2 && bedChans.includes("L") ? <SelectItem value="bed:L">Bed L/R</SelectItem> : null}
                   {s.channels === 1 ? bedChans.map((c) => <SelectItem key={c} value={`bed:${c}`}>Bed {c}</SelectItem>) : null}
                 </SelectContent>
@@ -104,6 +114,6 @@ function StemsPage() {
           ))}
         </ul>
       )}
-    </main>
+    </div>
   );
 }

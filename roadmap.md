@@ -1,12 +1,6 @@
 # Roadmap
-- [ ] One migration: no-login owner model (anon access), redesign tables, monitor profile rules, move cleanup trigger
-- [ ] Remove landing/auth/guard; open straight into studio
-- [ ] DAW shell: transport bar, track list, stage, inspector, bottom panel (timeline/mixer), phone sheet
-- [ ] Speaker map 9.1.6 stage, point/speakers modes, chips, Spaces clouds
-- [ ] Inspector tabs: Place, Tone (rack + EQ + comp), Sends, Moves
-- [ ] Moves generation, sections, bpm tap
-- [ ] Monitoring profiles, routing grid, start from stereo mix
-- [ ] Layout v2 extended + worker-api get_layout v2 + update_job 409 rule
-- [ ] Editor re-seed fix, drop SPEAKERS_714, tests for new modules
-- [ ] Demo project seeded on first launch
-- [ ] Preview: speakers mode + Spaces via fixed panners/convolver
+- [x] One migration: no-login owner model, redesign tables, monitor rule, move cleanup trigger
+- [x] Studio shell, speaker map, inspector, timeline, mixer, panels, phone layout
+- [x] Moves, sections, tap tempo, Spaces, Tone, Sub, monitoring, routing grid, stereo-mix start
+- [x] Layout v2 + worker get_layout v2 + update_job 409 rule; editor re-seed fix; tests
+- [ ] Engine side: must read the new layout v2 fields (speakers, Spaces, sends, sub, tone) — waits on the owner's Python engine

@@ -10,182 +10,42 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
-import { Route as AuthRouteImport } from './routes/auth'
-import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
-import { Route as AuthenticatedTemplatesRouteImport } from './routes/_authenticated/templates'
-import { Route as AuthenticatedSongsIndexRouteImport } from './routes/_authenticated/songs/index'
-import { Route as AuthenticatedSongsSongIdRouteRouteImport } from './routes/_authenticated/songs/$songId/route'
 import { Route as ApiPublicWorkerApiRouteImport } from './routes/api/public/worker-api'
-import { Route as AuthenticatedSongsSongIdIndexRouteImport } from './routes/_authenticated/songs/$songId/index'
-import { Route as AuthenticatedSongsSongIdRenderRouteImport } from './routes/_authenticated/songs/$songId/render'
-import { Route as AuthenticatedSongsSongIdRoomRouteImport } from './routes/_authenticated/songs/$songId/room'
-import { Route as AuthenticatedSongsSongIdStemsRouteImport } from './routes/_authenticated/songs/$songId/stems'
-import { Route as AuthenticatedSongsSongIdTimelineRouteImport } from './routes/_authenticated/songs/$songId/timeline'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
-  id: '/_authenticated',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthRoute = AuthRouteImport.update({
-  id: '/auth',
-  path: '/auth',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedTemplatesRoute = AuthenticatedTemplatesRouteImport.update({
-  id: '/templates',
-  path: '/templates',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedSongsIndexRoute = AuthenticatedSongsIndexRouteImport.update({
-  id: '/songs/',
-  path: '/songs/',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedSongsSongIdRouteRoute =
-  AuthenticatedSongsSongIdRouteRouteImport.update({
-    id: '/songs/$songId',
-    path: '/songs/$songId',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
 const ApiPublicWorkerApiRoute = ApiPublicWorkerApiRouteImport.update({
   id: '/api/public/worker-api',
   path: '/api/public/worker-api',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedSongsSongIdIndexRoute =
-  AuthenticatedSongsSongIdIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
-  } as any)
-const AuthenticatedSongsSongIdRenderRoute =
-  AuthenticatedSongsSongIdRenderRouteImport.update({
-    id: '/render',
-    path: '/render',
-    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
-  } as any)
-const AuthenticatedSongsSongIdRoomRoute =
-  AuthenticatedSongsSongIdRoomRouteImport.update({
-    id: '/room',
-    path: '/room',
-    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
-  } as any)
-const AuthenticatedSongsSongIdStemsRoute =
-  AuthenticatedSongsSongIdStemsRouteImport.update({
-    id: '/stems',
-    path: '/stems',
-    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
-  } as any)
-const AuthenticatedSongsSongIdTimelineRoute =
-  AuthenticatedSongsSongIdTimelineRouteImport.update({
-    id: '/timeline',
-    path: '/timeline',
-    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
-  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/auth': typeof AuthRoute
-  '/settings': typeof AuthenticatedSettingsRoute
-  '/templates': typeof AuthenticatedTemplatesRoute
-  '/songs/$songId': typeof AuthenticatedSongsSongIdRouteRouteWithChildren
   '/api/public/worker-api': typeof ApiPublicWorkerApiRoute
-  '/songs/': typeof AuthenticatedSongsIndexRoute
-  '/songs/$songId/render': typeof AuthenticatedSongsSongIdRenderRoute
-  '/songs/$songId/room': typeof AuthenticatedSongsSongIdRoomRoute
-  '/songs/$songId/stems': typeof AuthenticatedSongsSongIdStemsRoute
-  '/songs/$songId/timeline': typeof AuthenticatedSongsSongIdTimelineRoute
-  '/songs/$songId/': typeof AuthenticatedSongsSongIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/auth': typeof AuthRoute
-  '/settings': typeof AuthenticatedSettingsRoute
-  '/templates': typeof AuthenticatedTemplatesRoute
   '/api/public/worker-api': typeof ApiPublicWorkerApiRoute
-  '/songs': typeof AuthenticatedSongsIndexRoute
-  '/songs/$songId/render': typeof AuthenticatedSongsSongIdRenderRoute
-  '/songs/$songId/room': typeof AuthenticatedSongsSongIdRoomRoute
-  '/songs/$songId/stems': typeof AuthenticatedSongsSongIdStemsRoute
-  '/songs/$songId/timeline': typeof AuthenticatedSongsSongIdTimelineRoute
-  '/songs/$songId': typeof AuthenticatedSongsSongIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
-  '/auth': typeof AuthRoute
-  '/_authenticated/settings': typeof AuthenticatedSettingsRoute
-  '/_authenticated/templates': typeof AuthenticatedTemplatesRoute
-  '/_authenticated/songs/$songId': typeof AuthenticatedSongsSongIdRouteRouteWithChildren
   '/api/public/worker-api': typeof ApiPublicWorkerApiRoute
-  '/_authenticated/songs/': typeof AuthenticatedSongsIndexRoute
-  '/_authenticated/songs/$songId/render': typeof AuthenticatedSongsSongIdRenderRoute
-  '/_authenticated/songs/$songId/room': typeof AuthenticatedSongsSongIdRoomRoute
-  '/_authenticated/songs/$songId/stems': typeof AuthenticatedSongsSongIdStemsRoute
-  '/_authenticated/songs/$songId/timeline': typeof AuthenticatedSongsSongIdTimelineRoute
-  '/_authenticated/songs/$songId/': typeof AuthenticatedSongsSongIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    | '/'
-    | '/auth'
-    | '/settings'
-    | '/templates'
-    | '/songs/$songId'
-    | '/api/public/worker-api'
-    | '/songs/'
-    | '/songs/$songId/render'
-    | '/songs/$songId/room'
-    | '/songs/$songId/stems'
-    | '/songs/$songId/timeline'
-    | '/songs/$songId/'
+  fullPaths: '/' | '/api/public/worker-api'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/'
-    | '/auth'
-    | '/settings'
-    | '/templates'
-    | '/api/public/worker-api'
-    | '/songs'
-    | '/songs/$songId/render'
-    | '/songs/$songId/room'
-    | '/songs/$songId/stems'
-    | '/songs/$songId/timeline'
-    | '/songs/$songId'
-  id:
-    | '__root__'
-    | '/'
-    | '/_authenticated'
-    | '/auth'
-    | '/_authenticated/settings'
-    | '/_authenticated/templates'
-    | '/_authenticated/songs/$songId'
-    | '/api/public/worker-api'
-    | '/_authenticated/songs/'
-    | '/_authenticated/songs/$songId/render'
-    | '/_authenticated/songs/$songId/room'
-    | '/_authenticated/songs/$songId/stems'
-    | '/_authenticated/songs/$songId/timeline'
-    | '/_authenticated/songs/$songId/'
+  to: '/' | '/api/public/worker-api'
+  id: '__root__' | '/' | '/api/public/worker-api'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
-  AuthRoute: typeof AuthRoute
   ApiPublicWorkerApiRoute: typeof ApiPublicWorkerApiRoute
 }
 
@@ -198,48 +58,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated': {
-      id: '/_authenticated'
-      path: ''
-      fullPath: '/'
-      preLoaderRoute: typeof AuthenticatedRouteRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/auth': {
-      id: '/auth'
-      path: '/auth'
-      fullPath: '/auth'
-      preLoaderRoute: typeof AuthRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/_authenticated/settings': {
-      id: '/_authenticated/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof AuthenticatedSettingsRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/templates': {
-      id: '/_authenticated/templates'
-      path: '/templates'
-      fullPath: '/templates'
-      preLoaderRoute: typeof AuthenticatedTemplatesRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/songs/': {
-      id: '/_authenticated/songs/'
-      path: '/songs'
-      fullPath: '/songs/'
-      preLoaderRoute: typeof AuthenticatedSongsIndexRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/songs/$songId': {
-      id: '/_authenticated/songs/$songId'
-      path: '/songs/$songId'
-      fullPath: '/songs/$songId'
-      preLoaderRoute: typeof AuthenticatedSongsSongIdRouteRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/api/public/worker-api': {
       id: '/api/public/worker-api'
       path: '/api/public/worker-api'
@@ -247,89 +65,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWorkerApiRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/songs/$songId/': {
-      id: '/_authenticated/songs/$songId/'
-      path: '/'
-      fullPath: '/songs/$songId/'
-      preLoaderRoute: typeof AuthenticatedSongsSongIdIndexRouteImport
-      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
-    }
-    '/_authenticated/songs/$songId/render': {
-      id: '/_authenticated/songs/$songId/render'
-      path: '/render'
-      fullPath: '/songs/$songId/render'
-      preLoaderRoute: typeof AuthenticatedSongsSongIdRenderRouteImport
-      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
-    }
-    '/_authenticated/songs/$songId/room': {
-      id: '/_authenticated/songs/$songId/room'
-      path: '/room'
-      fullPath: '/songs/$songId/room'
-      preLoaderRoute: typeof AuthenticatedSongsSongIdRoomRouteImport
-      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
-    }
-    '/_authenticated/songs/$songId/stems': {
-      id: '/_authenticated/songs/$songId/stems'
-      path: '/stems'
-      fullPath: '/songs/$songId/stems'
-      preLoaderRoute: typeof AuthenticatedSongsSongIdStemsRouteImport
-      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
-    }
-    '/_authenticated/songs/$songId/timeline': {
-      id: '/_authenticated/songs/$songId/timeline'
-      path: '/timeline'
-      fullPath: '/songs/$songId/timeline'
-      preLoaderRoute: typeof AuthenticatedSongsSongIdTimelineRouteImport
-      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
-    }
   }
 }
-
-interface AuthenticatedSongsSongIdRouteRouteChildren {
-  AuthenticatedSongsSongIdRenderRoute: typeof AuthenticatedSongsSongIdRenderRoute
-  AuthenticatedSongsSongIdRoomRoute: typeof AuthenticatedSongsSongIdRoomRoute
-  AuthenticatedSongsSongIdStemsRoute: typeof AuthenticatedSongsSongIdStemsRoute
-  AuthenticatedSongsSongIdTimelineRoute: typeof AuthenticatedSongsSongIdTimelineRoute
-  AuthenticatedSongsSongIdIndexRoute: typeof AuthenticatedSongsSongIdIndexRoute
-}
-
-const AuthenticatedSongsSongIdRouteRouteChildren: AuthenticatedSongsSongIdRouteRouteChildren =
-  {
-    AuthenticatedSongsSongIdRenderRoute: AuthenticatedSongsSongIdRenderRoute,
-    AuthenticatedSongsSongIdRoomRoute: AuthenticatedSongsSongIdRoomRoute,
-    AuthenticatedSongsSongIdStemsRoute: AuthenticatedSongsSongIdStemsRoute,
-    AuthenticatedSongsSongIdTimelineRoute:
-      AuthenticatedSongsSongIdTimelineRoute,
-    AuthenticatedSongsSongIdIndexRoute: AuthenticatedSongsSongIdIndexRoute,
-  }
-
-const AuthenticatedSongsSongIdRouteRouteWithChildren =
-  AuthenticatedSongsSongIdRouteRoute._addFileChildren(
-    AuthenticatedSongsSongIdRouteRouteChildren,
-  )
-
-interface AuthenticatedRouteRouteChildren {
-  AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
-  AuthenticatedTemplatesRoute: typeof AuthenticatedTemplatesRoute
-  AuthenticatedSongsSongIdRouteRoute: typeof AuthenticatedSongsSongIdRouteRouteWithChildren
-  AuthenticatedSongsIndexRoute: typeof AuthenticatedSongsIndexRoute
-}
-
-const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,
-  AuthenticatedTemplatesRoute: AuthenticatedTemplatesRoute,
-  AuthenticatedSongsSongIdRouteRoute:
-    AuthenticatedSongsSongIdRouteRouteWithChildren,
-  AuthenticatedSongsIndexRoute: AuthenticatedSongsIndexRoute,
-}
-
-const AuthenticatedRouteRouteWithChildren =
-  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
-  AuthRoute: AuthRoute,
   ApiPublicWorkerApiRoute: ApiPublicWorkerApiRoute,
 }
 export const routeTree = rootRouteImport

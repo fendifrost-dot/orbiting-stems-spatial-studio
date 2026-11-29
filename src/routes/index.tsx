@@ -1,44 +1,102 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { AudioLines, Box, Cpu } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { createDemoSong } from "@/lib/atmos/demo";
+import { seedProfiles } from "@/lib/atmos/monitor";
+import { OWNER_ID } from "@/lib/atmos/owner";
+import { songQuery, songsQuery } from "@/lib/atmos/queries";
+import { EditorProvider } from "@/components/atmos/editor";
+import { PlaybackProvider } from "@/components/studio/playback";
+import { Studio } from "@/components/studio/studio";
+import { UiProvider } from "@/components/studio/ui-state";
+import { SongsPanel } from "@/components/studio/songs-panel";
+
+const LAST_SONG_KEY = "stem-to-atmos:last-song";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title: "Stem to Atmos — place stems, queue immersive masters" },
-      { name: "description", content: "A studio interface for placing exported stems in a 3D room and queueing Dolby Atmos master renders on your own engine." },
-      { property: "og:title", content: "Stem to Atmos" },
-      { property: "og:description", content: "Place stems in an immersive room and queue Atmos master renders." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-  }),
-  component: Index,
+  validateSearch: (search: Record<string, unknown>): { song?: string } => (typeof search["song"] === "string" ? { song: search["song"] } : {}),
+  head: () => ({ meta: [{ title: "Stem to Atmos" }, { name: "description", content: "Place your stems on a 9.1.6 speaker map and queue immersive renders." }] }),
+  ssr: false,
+  component: StudioRoute,
 });
 
-function Index() {
+/** First launch: the two monitoring profiles and a demo project, so the studio looks alive without the engine. */
+async function bootstrap(): Promise<string | null> {
+  const mp = await supabase.from("monitor_profiles").select("id").limit(1);
+  if (!mp.error && (mp.data ?? []).length === 0) await supabase.from("monitor_profiles").insert(seedProfiles(OWNER_ID) as never);
+  const songs = await supabase.from("songs").select("id").limit(1);
+  if (songs.error) throw new Error(songs.error.message);
+  if ((songs.data ?? []).length === 0) return createDemoSong(OWNER_ID);
+  return null;
+}
+
+function Splash({ text }: { text: string }) {
+  return <div className="flex h-dvh items-center justify-center bg-background"><span className="label-xs">{text}</span></div>;
+}
+
+function StudioRoute() {
+  const { song } = Route.useSearch();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [ready, setReady] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const started = useRef(false);
+  const { data: songs } = useQuery({ ...songsQuery(), enabled: ready });
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    bootstrap()
+      .then(async (demoId) => {
+        if (demoId) {
+          await qc.invalidateQueries({ queryKey: ["songs"] });
+          navigate({ to: "/", search: { song: demoId }, replace: true });
+        }
+        setReady(true);
+      })
+      .catch((e: unknown) => setErr(e instanceof Error ? e.message : String(e)));
+  }, [navigate, qc]);
+
+  // No song in the URL: open the last one, else the newest.
+  useEffect(() => {
+    if (!ready || song || !songs) return;
+    const last = localStorage.getItem(LAST_SONG_KEY);
+    const pick = songs.find((s) => s.id === last) ?? songs[0];
+    if (pick) navigate({ to: "/", search: { song: pick.id }, replace: true });
+  }, [ready, song, songs, navigate]);
+
+  useEffect(() => {
+    if (song) localStorage.setItem(LAST_SONG_KEY, song);
+  }, [song]);
+
+  if (err) return <Splash text={`Could not open the studio: ${err}`} />;
+  if (!ready) return <Splash text="Opening the studio…" />;
+  if (!song) {
+    if (songs && songs.length === 0) return <div className="mx-auto h-dvh max-w-md overflow-y-auto bg-panel"><SongsPanel /></div>;
+    return <Splash text="Opening the studio…" />;
+  }
+  return <SongStudio key={song} songId={song} />;
+}
+
+function SongStudio({ songId }: { songId: string }) {
+  const navigate = useNavigate();
+  const { data, isLoading, error } = useQuery(songQuery(songId));
+  useEffect(() => {
+    if (!isLoading && data === null) {
+      localStorage.removeItem(LAST_SONG_KEY);
+      navigate({ to: "/", search: {}, replace: true });
+    }
+  }, [data, isLoading, navigate]);
+  if (error) return <Splash text={`Could not load the song: ${error.message}`} />;
+  if (!data) return <Splash text="Loading song…" />;
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-6 py-16">
-      <div className="w-full max-w-xl">
-        <div className="mb-6 flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-primary">
-          <span className="size-2 rounded-full bg-primary" /> Stem to Atmos
-        </div>
-        <h1 className="text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">Put every stem where it belongs in the room.</h1>
-        <p className="mt-4 text-lg text-muted-foreground">Place stems around the listener, automate their movement, preview on headphones and queue immersive master renders on your own Mac.</p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Button asChild size="lg" className="h-12 px-6 text-base">
-            <Link to="/songs">Open the studio</Link>
-          </Button>
-          <Button asChild size="lg" variant="outline" className="h-12 px-6 text-base">
-            <Link to="/auth">Sign in</Link>
-          </Button>
-        </div>
-        <ul className="mt-12 grid gap-4 text-sm text-muted-foreground sm:grid-cols-3">
-          <li className="flex gap-2"><Box className="size-5 shrink-0 text-primary" />Top and elevation room views</li>
-          <li className="flex gap-2"><AudioLines className="size-5 shrink-0 text-primary" />Binaural headphone preview</li>
-          <li className="flex gap-2"><Cpu className="size-5 shrink-0 text-primary" />Renders run on your engine</li>
-        </ul>
-      </div>
-    </main>
+    <EditorProvider bundle={data} userId={OWNER_ID}>
+      <UiProvider>
+        <PlaybackProvider>
+          <Studio />
+        </PlaybackProvider>
+      </UiProvider>
+    </EditorProvider>
   );
 }

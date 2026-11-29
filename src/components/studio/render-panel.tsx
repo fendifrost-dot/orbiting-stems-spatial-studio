@@ -1,10 +1,11 @@
-import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { ChevronDown, Copy, Play, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { buildLayout } from "@/lib/atmos/layout";
+import { useCurrentLayout } from "./layout-io";
+import { readMasterFx } from "@/lib/atmos/tone";
+import { Knob, Lbl, Led } from "./controls";
 import { canAddObjects, countUsage } from "@/lib/atmos/counters";
 import { jobsQuery, outputsQuery, type JobOutput } from "@/lib/atmos/queries";
 import { APPLE_MUSIC, evaluateReport } from "@/lib/atmos/report";
@@ -19,9 +20,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 
-export const Route = createFileRoute("/_authenticated/songs/$songId/render")({
-  component: RenderPage,
-});
 
 const OUTPUTS = [
   { key: "binaural_wav", label: "Binaural WAV (headphones)" },
@@ -53,8 +51,9 @@ function useJobsRealtime(songId: string) {
   }, [qc, songId]);
 }
 
-function RenderPage() {
+export function RenderPanel() {
   const ed = useEditor();
+  const currentLayout = useCurrentLayout();
   const qc = useQueryClient();
   const [opts, setOpts] = useState<Record<string, boolean>>({ binaural_wav: true, stereo_wav: false, surround_51_wav: false });
   useJobsRealtime(ed.song.id);
@@ -66,8 +65,8 @@ function RenderPage() {
       const usage = countUsage(ed.elements, ed.song.bed_format);
       const check = canAddObjects(usage, 0);
       if (!check.ok) throw new Error(check.reason);
-      if (ed.elements.length === 0) throw new Error("Nothing is placed yet. Add stems to the mix on the Stems tab.");
-      const layout = buildLayout(ed.song, ed.elements, ed.stems, ed.keyframes);
+      if (ed.elements.length === 0) throw new Error("Nothing is placed yet. Open Stems and start from your stereo mix.");
+      const layout = currentLayout();
       const outputsWanted = ["adm_bwf", ...OUTPUTS.filter((o) => opts[o.key]).map((o) => o.key)];
       const { error } = await supabase.from("jobs").insert({
         user_id: ed.userId,
@@ -90,10 +89,10 @@ function RenderPage() {
   const latestReport = jobs.find((j) => j.type === "render_master" && j.status === "done" && j.report);
 
   return (
-    <main className="mx-auto grid w-full max-w-7xl gap-4 px-3 py-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
-      <div className="space-y-4">
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-          <h2 className="font-semibold">Render master</h2>
+    <div className="grid gap-0 divide-y divide-border lg:grid-cols-[22rem_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
+      <div className="divide-y divide-border">
+        <section className="space-y-3 p-4">
+          <Lbl>Outputs</Lbl>
           <label className="flex min-h-11 items-center gap-3 text-sm">
             <Checkbox checked disabled /> ADM BWF master (always)
           </label>
@@ -114,23 +113,23 @@ function RenderPage() {
         <MasterRack />
         {latestReport ? <ReportPanel job={latestReport} /> : null}
       </div>
-      <section className="space-y-2">
-        <h2 className="font-semibold">Jobs</h2>
-        {jobs.length === 0 ? <p className="rounded-2xl border border-dashed border-border p-6 text-sm text-muted-foreground">No jobs yet.</p> : null}
+      <section className="space-y-2 p-4">
+        <Lbl>Jobs</Lbl>
+        {jobs.length === 0 ? <p className="rounded-[4px] border border-dashed border-border p-6 text-sm text-muted-foreground">No jobs yet.</p> : null}
         {jobs.map((j) => (
           <JobCard key={j.id} job={j} outputs={outputs.filter((o) => o.job_id === j.id)} />
         ))}
       </section>
-    </main>
+    </div>
   );
 }
 
 function ReportPanel({ job }: { job: Job }) {
   const r = evaluateReport(job.report);
   return (
-    <section className="space-y-2 rounded-2xl border border-border bg-card p-4">
+    <section className="space-y-2 p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-semibold">Latest report</h2>
+        <Lbl>Latest report</Lbl>
         <PassBadge pass={r.pass} />
       </div>
       <ul className="divide-y divide-border text-sm">
@@ -163,7 +162,7 @@ function JobCard({ job, outputs }: { job: Job; outputs: JobOutput[] }) {
   });
   const active = job.status === "queued" || job.status === "running";
   return (
-    <div className="rounded-2xl border border-border bg-card">
+    <div className="rounded-[4px] border border-border bg-raised/40">
       <div className="space-y-2 p-3">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           <div className="min-w-0">
@@ -273,20 +272,22 @@ function JobLog({ jobId }: { jobId: string }) {
 
 function MasterRack() {
   const ed = useEditor();
-  const qc = useQueryClient();
   const [draft, setDraft] = useState<Insert[] | null>(null);
   const value = draft ?? ed.song.master_inserts ?? [];
-  const save = async (v: Insert[]) => {
-    setDraft(v);
-    const { error } = await supabase.from("songs").update({ master_inserts: v as never }).eq("id", ed.song.id);
-    if (error) toast.error("Could not save the master chain", { description: error.message });
-    else await qc.invalidateQueries({ queryKey: ["song", ed.song.id] });
+  const mfx = readMasterFx(ed.song.master_fx);
+  const save = (v: Insert[]) => {
+    setDraft(null);
+    ed.updateSong({ master_inserts: v });
   };
   return (
-    <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
-      <h2 className="font-semibold">Master chain</h2>
-      <p className="text-xs text-muted-foreground">Plug-ins on the whole mix, run in order by the engine.</p>
-      <PluginRack title="Master plug-ins" value={value} onChange={(v) => void save(v)} onLive={setDraft} onLiveEnd={() => void save(value)} />
+    <section className="space-y-3 p-4">
+      <Lbl>Master</Lbl>
+      <div className="flex items-center gap-4">
+        <Led size="lg" on={mfx.limiter_on} label="Safety limiter" onClick={() => ed.updateSong({ master_fx: { ...mfx, limiter_on: !mfx.limiter_on } })}>Limiter {mfx.limiter_on ? "on" : "off"}</Led>
+        <Knob label="Ceiling" min={-6} max={0} value={mfx.ceiling_dbtp} defaultValue={-1} onChange={(v) => ed.updateSong({ master_fx: { ...mfx, ceiling_dbtp: Math.round(v * 10) / 10 } })} format={(v) => `${v.toFixed(1)} dBTP`} />
+        <span className="label-xs">safety only</span>
+      </div>
+      <PluginRack title="Master plug-ins" value={value} onChange={save} onLive={setDraft} onLiveEnd={() => save(value)} />
     </section>
   );
 }

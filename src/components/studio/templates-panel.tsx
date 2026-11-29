@@ -1,5 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { OWNER_ID } from "@/lib/atmos/owner";
+import { SaveTemplateDialog, ApplyTemplateDialog } from "@/components/atmos/template-dialogs";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trash2, Wand2 } from "lucide-react";
 import { toast } from "sonner";
@@ -12,38 +13,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-export const Route = createFileRoute("/_authenticated/templates")({
-  head: () => ({
-    meta: [
-      { title: "Templates — Stem to Atmos" },
-      { name: "description", content: "Reusable stem placement templates." },
-      { property: "og:title", content: "Templates — Stem to Atmos" },
-      { property: "og:description", content: "Reusable stem placement templates." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(templatesQuery()),
-  component: TemplatesPage,
-  errorComponent: ({ error }) => <p className="p-6 text-destructive">{error instanceof Error ? error.message : "Could not load templates."}</p>,
-  notFoundComponent: () => <p className="p-6">Not found.</p>,
-});
 
-function TemplatesPage() {
-  const { data: templates } = useSuspenseQuery(templatesQuery());
+export function TemplatesPanel() {
+  const { data: templates = [] } = useQuery(templatesQuery());
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-4 px-4 py-6">
-      <h1 className="text-2xl font-semibold">Templates</h1>
-      <p className="text-sm text-muted-foreground">Save a song's placements from its menu (⋮ → Save as template). Patterns match stem file names, case-insensitive; * is a wildcard.</p>
-      {templates.length === 0 ? <div className="rounded-2xl border border-dashed border-border p-8 text-center text-muted-foreground">No templates yet.</div> : null}
+    <div className="space-y-3 p-4">
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className="h-11 rounded-[4px] bg-primary text-sm font-semibold text-primary-foreground" onClick={() => setSaveOpen(true)}>Save this song as a template</button>
+        <button type="button" className="raised h-11 text-sm" onClick={() => setApplyOpen(true)}>Apply a template here</button>
+      </div>
+      <p className="text-xs text-muted-foreground">Patterns match stem file names, case-insensitive; * is a wildcard.</p>
+      <SaveTemplateDialog open={saveOpen} onOpenChange={setSaveOpen} />
+      <ApplyTemplateDialog open={applyOpen} onOpenChange={setApplyOpen} />
+      {templates.length === 0 ? <div className="rounded-[4px] border border-dashed border-border p-6 text-center text-muted-foreground">No templates yet.</div> : null}
       {templates.map((t) => <TemplateCard key={t.id} t={t} />)}
-    </main>
+    </div>
   );
 }
 
 function TemplateCard({ t }: { t: TemplateRow }) {
   const qc = useQueryClient();
-  const { user } = Route.useRouteContext();
   const [rules, setRules] = useState<TemplateRule[]>(t.rules);
   const [songId, setSongId] = useState("");
   const [result, setResult] = useState<string | null>(null);
@@ -74,7 +65,7 @@ function TemplateCard({ t }: { t: TemplateRow }) {
       const stems = st.data as unknown as Stem[];
       const elements = el.data as unknown as Element[];
       const placed = new Set(elements.map((e) => e.stem_id));
-      const r = applyTemplate(rules, stems.filter((s) => !placed.has(s.id)), { songId, userId: user.id, newId: () => crypto.randomUUID(), startOrder: elements.length });
+      const r = applyTemplate(rules, stems.filter((s) => !placed.has(s.id)), { songId, userId: OWNER_ID, newId: () => crypto.randomUUID(), startOrder: elements.length });
       const check = canAddObjects(countUsage(elements, song.bed_format), r.elements.filter((e) => e.kind === "object").length);
       if (!check.ok) throw new Error(check.reason);
       if (r.elements.length) {
@@ -90,9 +81,9 @@ function TemplateCard({ t }: { t: TemplateRow }) {
     onError: (e) => toast.error(e.message),
   });
   return (
-    <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
+    <section className="space-y-3 rounded-[4px] border border-border p-3">
       <div className="flex items-center gap-2">
-        <h2 className="mr-auto truncate font-semibold">{t.name}</h2>
+        <h2 className="mr-auto truncate text-sm font-semibold">{t.name}</h2>
         <Button variant="ghost" size="icon" className="size-11" aria-label={`Delete ${t.name}`} onClick={() => confirm("Delete this template?") && del.mutate()}><Trash2 className="size-4" /></Button>
       </div>
       <ul className="space-y-2">
