@@ -10,6 +10,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useEditor } from "./editor";
+import { PluginRack } from "./plugin-rack";
 
 const FIELDS: { key: keyof Pose; label: string; min: number; max: number; step: number }[] = [
   { key: "x", label: "X (left ↔ right)", min: -1, max: 1, step: 0.01 },
@@ -77,6 +78,12 @@ function Panel({ el, mirror }: { el: Element; mirror: boolean }) {
         {partner ? ` · linked with ${partner.name}` : ""}
         {hasKeys ? " · automated: edits set a keyframe at the playhead" : ""}
       </div>
+      <PluginRack
+        value={el.inserts ?? []}
+        onChange={(v) => set({ inserts: v })}
+        onLive={(v) => ed.live((s) => updateElement(s, el.id, { inserts: v }))}
+        onLiveEnd={() => ed.endGesture()}
+      />
       {FIELDS.filter((f) => !isBed || f.key === "size" || f.key === "gain_db").map((f) => (
         <div key={f.key} className="space-y-1.5">
           <Label className="text-xs text-muted-foreground">{f.label}</Label>

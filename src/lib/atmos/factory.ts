@@ -23,6 +23,7 @@ function base(ctx: Ctx, stem: Pick<Stem, "id">, order: number): Omit<Element, "i
     linked_element_id: null,
     colour: PALETTE[order % PALETTE.length] ?? "#f5a524",
     sort_order: order,
+    inserts: [],
   };
 }
 

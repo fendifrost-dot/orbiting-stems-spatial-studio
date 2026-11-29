@@ -10,6 +10,8 @@ import { jobsQuery, outputsQuery, type JobOutput } from "@/lib/atmos/queries";
 import { APPLE_MUSIC, evaluateReport } from "@/lib/atmos/report";
 import type { Job } from "@/lib/atmos/types";
 import { useEditor } from "@/components/atmos/editor";
+import { PluginRack } from "@/components/atmos/plugin-rack";
+import type { Insert } from "@/lib/atmos/types";
 import { PassBadge, StatusBadge } from "@/components/atmos/badges";
 import { ago, fmtBytes } from "@/components/atmos/format";
 import { Button } from "@/components/ui/button";
@@ -109,6 +111,7 @@ function RenderPage() {
             {queue.isPending ? "Queuing…" : "Render master"}
           </Button>
         </section>
+        <MasterRack />
         {latestReport ? <ReportPanel job={latestReport} /> : null}
       </div>
       <section className="space-y-2">
@@ -265,5 +268,25 @@ function JobLog({ jobId }: { jobId: string }) {
         </div>
       ))}
     </pre>
+  );
+}
+
+function MasterRack() {
+  const ed = useEditor();
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState<Insert[] | null>(null);
+  const value = draft ?? ed.song.master_inserts ?? [];
+  const save = async (v: Insert[]) => {
+    setDraft(v);
+    const { error } = await supabase.from("songs").update({ master_inserts: v as never }).eq("id", ed.song.id);
+    if (error) toast.error("Could not save the master chain", { description: error.message });
+    else await qc.invalidateQueries({ queryKey: ["song", ed.song.id] });
+  };
+  return (
+    <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
+      <h2 className="font-semibold">Master chain</h2>
+      <p className="text-xs text-muted-foreground">Plug-ins on the whole mix, run in order by the engine.</p>
+      <PluginRack title="Master plug-ins" value={value} onChange={(v) => void save(v)} onLive={setDraft} onLiveEnd={() => void save(value)} />
+    </section>
   );
 }

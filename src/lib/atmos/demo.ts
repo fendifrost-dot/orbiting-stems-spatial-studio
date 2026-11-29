@@ -47,7 +47,7 @@ export async function createDemoSong(userId: string): Promise<string> {
     if (d.pos) for (const m of made) Object.assign(m, d.pos);
     return made;
   });
-  const e = await supabase.from("elements").insert(elements);
+  const e = await supabase.from("elements").insert(elements as never);
   if (e.error) throw new Error(e.error.message);
   const riser = elements.find((el) => el.name.startsWith("08_FX"));
   if (riser) {

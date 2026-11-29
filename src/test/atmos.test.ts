@@ -70,7 +70,7 @@ describe("stem entry", () => {
 
 const song: Song = {
   id: "s1", user_id: "u1", title: "T", artist: "A", stems_folder: "/a", output_folder: "/b", sample_rate: 48000,
-  bed_format: "7.1.2", stereo_reference_path: null, duration_s: 100, status: "draft", created_at: "", updated_at: "",
+  bed_format: "7.1.2", stereo_reference_path: null, duration_s: 100, master_inserts: [], status: "draft", created_at: "", updated_at: "",
 };
 
 describe("layout json", () => {
@@ -78,11 +78,12 @@ describe("layout json", () => {
   const keys: Keyframe[] = [{ id: "k1", element_id: els[0]!.id, user_id: "u1", time_s: 3, ...base, interp: "jump" }];
   const layout = buildLayout(song, els, [{ id: "st1", file_name: "PAD.wav" }], keys);
   it("builds the atmos-layout/1 contract", () => {
-    expect(layout.schema).toBe("atmos-layout/1");
+    expect(layout.schema).toBe("atmos-layout/2");
+    expect(layout.song.master_inserts).toEqual([]);
     expect(layout.elements[0]!.stem_file).toBe("PAD.wav");
     expect(layout.elements[0]!.keyframes).toEqual([{ time_s: 3, ...base, interp: "jump" }]);
     expect(Object.keys(layout.elements[0]!).sort()).toEqual(
-      ["id", "name", "kind", "bed_channel", "stem_file", "stem_channel", "x", "y", "z", "size", "gain_db", "mute", "binaural_mode", "linked_element_id", "keyframes"].sort(),
+      ["id", "name", "kind", "bed_channel", "stem_file", "stem_channel", "x", "y", "z", "size", "gain_db", "mute", "binaural_mode", "linked_element_id", "inserts", "keyframes"].sort(),
     );
   });
   it("round-trips through parse and import with remapped links", () => {
@@ -177,5 +178,36 @@ describe("room edits", () => {
   it("clamps group moves to the room", () => {
     const s = moveGroup(scene, [l!.id, r!.id], { dx: 5 }, scene, opts);
     expect(s.elements.map((e) => e.x)).toEqual([1, 1]);
+  });
+});
+
+import { categorize, moveItem, pluginStatus, pluginsFromCapabilities } from "@/lib/atmos/plugins";
+
+describe("plug-ins", () => {
+  it("upgrades v1 layouts with empty insert chains", () => {
+    const v1 = { schema: "atmos-layout/1", song: { id: "s", title: "", artist: "", sample_rate: 48000, bed_format: "7.1.2", stems_folder: "", output_folder: "", stereo_reference_path: null }, elements: [] };
+    const p = parseLayout(v1);
+    expect(p.ok && p.layout.song.master_inserts).toEqual([]);
+  });
+  it("carries element inserts through import", () => {
+    const [e] = elementsForStem({ id: "st", file_name: "V.wav", channels: 1 }, { mode: "mono" }, ctx);
+    e!.inserts = [{ plugin_id: "uad.1176", name: "1176", params: { ratio: 0.25 }, bypass: true }];
+    const p = parseLayout(buildLayout(song, [e!], [], []));
+    expect(p.ok && p.layout.elements[0]!.inserts[0]!.bypass).toBe(true);
+  });
+  it("never hides a plug-in: hardware and failed states are reported", () => {
+    const ps = pluginsFromCapabilities([{ plugins: [{ id: "a", name: "Plate 140", maker: "UA" }, { id: "b", name: "Lexicon 224", requires_hardware: true }, { id: "c", name: "Broken", load_error: "Missing licence" }, "junk"] }]);
+    expect(ps).toHaveLength(4);
+    expect(ps.map((p) => pluginStatus(p).kind)).toEqual(["ok", "hardware", "failed", "ok"]);
+  });
+  it("guesses categories from the name", () => {
+    expect(categorize("EMT 140 Plate Reverb")).toBe("Reverbs & delays");
+    expect(categorize("1176 Classic Limiter")).toBe("Dynamics");
+    expect(categorize("Pultec EQP-1A")).toBe("EQ");
+    expect(categorize("Studer A800 Tape")).toBe("Tape & colour");
+    expect(categorize("Mystery Box")).toBe("Other");
+  });
+  it("reorders chains", () => {
+    expect(moveItem(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
   });
 });

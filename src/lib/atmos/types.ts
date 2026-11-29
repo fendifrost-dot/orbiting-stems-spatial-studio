@@ -11,6 +11,14 @@ export type ElementKind = "object" | "bed";
 export type JobType = "scan_stems" | "render_master" | "render_preview";
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
+/** One plug-in in a chain. params values are normalised 0..1. */
+export interface Insert {
+  plugin_id: string;
+  name: string;
+  params: Record<string, number>;
+  bypass: boolean;
+}
+
 export interface Song {
   id: string;
   user_id: string;
@@ -22,6 +30,7 @@ export interface Song {
   bed_format: BedFormat;
   stereo_reference_path: string | null;
   duration_s: number | null;
+  master_inserts: Insert[];
   status: string;
   created_at: string;
   updated_at: string;
@@ -67,6 +76,7 @@ export interface Element extends Pose {
   linked_element_id: string | null;
   colour: string;
   sort_order: number;
+  inserts: Insert[];
 }
 
 export interface Keyframe extends Pose {

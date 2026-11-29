@@ -21,6 +21,7 @@ export type Database = {
           colour: string
           gain_db: number
           id: string
+          inserts: Json
           kind: string
           linked_element_id: string | null
           mute: boolean
@@ -42,6 +43,7 @@ export type Database = {
           colour?: string
           gain_db?: number
           id?: string
+          inserts?: Json
           kind?: string
           linked_element_id?: string | null
           mute?: boolean
@@ -63,6 +65,7 @@ export type Database = {
           colour?: string
           gain_db?: number
           id?: string
+          inserts?: Json
           kind?: string
           linked_element_id?: string | null
           mute?: boolean
@@ -291,6 +294,7 @@ export type Database = {
           created_at: string
           duration_s: number | null
           id: string
+          master_inserts: Json
           output_folder: string
           sample_rate: number
           status: string
@@ -306,6 +310,7 @@ export type Database = {
           created_at?: string
           duration_s?: number | null
           id?: string
+          master_inserts?: Json
           output_folder?: string
           sample_rate?: number
           status?: string
@@ -321,6 +326,7 @@ export type Database = {
           created_at?: string
           duration_s?: number | null
           id?: string
+          master_inserts?: Json
           output_folder?: string
           sample_rate?: number
           status?: string

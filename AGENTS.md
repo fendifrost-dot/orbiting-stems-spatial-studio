@@ -33,6 +33,6 @@ use the editor.
 - The app is UI + job queue only; never process audio on the server. Why: all audio work runs in the owner's local Python engine.
 - The engine talks to the app only via `POST /api/public/worker-api` (TanStack server route, not a Supabase Edge Function — this stack does not use Edge Functions). Logic in `src/lib/atmos/worker-api.server.ts`; it authenticates by SHA-256 of the bearer worker token and never trusts a user id from the body.
 - Pure logic (layout JSON, interpolation, counters, templates, room ops, report checks) lives in `src/lib/atmos/*.ts` with tests in `src/test/atmos.test.ts`. Why: these are the contract with the engine and must stay tested.
-- Layout JSON `atmos-layout/1` shape and the room coordinate ranges are fixed; change neither without updating the engine.
+- Layout JSON `atmos-layout/2` shape (elements carry `inserts`, song carries `master_inserts`; v1 files import with empty chains) and the room coordinate ranges are fixed; change neither without updating the engine.
 - Song editing state (elements + keyframes) goes through `EditorProvider` (`src/components/atmos/editor.tsx`) so every change is undoable and saved as a diff.
 - App CRUD uses the browser client with owner-only RLS (`auth.uid() = user_id` on every table); job claiming uses the `claim_job` SQL function (service role only) for atomicity.
