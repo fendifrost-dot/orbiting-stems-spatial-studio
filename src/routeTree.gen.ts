@@ -10,33 +10,120 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedSongsIndexRouteImport } from './routes/_authenticated/songs/index'
+import { Route as AuthenticatedSongsSongIdRouteRouteImport } from './routes/_authenticated/songs/$songId/route'
+import { Route as ApiPublicWorkerApiRouteImport } from './routes/api/public/worker-api'
+import { Route as AuthenticatedSongsSongIdIndexRouteImport } from './routes/_authenticated/songs/$songId/index'
+import { Route as AuthenticatedSongsSongIdStemsRouteImport } from './routes/_authenticated/songs/$songId/stems'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
+  id: '/_authenticated',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedSongsIndexRoute = AuthenticatedSongsIndexRouteImport.update({
+  id: '/songs/',
+  path: '/songs/',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSongsSongIdRouteRoute =
+  AuthenticatedSongsSongIdRouteRouteImport.update({
+    id: '/songs/$songId',
+    path: '/songs/$songId',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const ApiPublicWorkerApiRoute = ApiPublicWorkerApiRouteImport.update({
+  id: '/api/public/worker-api',
+  path: '/api/public/worker-api',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthenticatedSongsSongIdIndexRoute =
+  AuthenticatedSongsSongIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
+  } as any)
+const AuthenticatedSongsSongIdStemsRoute =
+  AuthenticatedSongsSongIdStemsRouteImport.update({
+    id: '/stems',
+    path: '/stems',
+    getParentRoute: () => AuthenticatedSongsSongIdRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/songs/$songId': typeof AuthenticatedSongsSongIdRouteRouteWithChildren
+  '/api/public/worker-api': typeof ApiPublicWorkerApiRoute
+  '/songs/': typeof AuthenticatedSongsIndexRoute
+  '/songs/$songId/stems': typeof AuthenticatedSongsSongIdStemsRoute
+  '/songs/$songId/': typeof AuthenticatedSongsSongIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/api/public/worker-api': typeof ApiPublicWorkerApiRoute
+  '/songs': typeof AuthenticatedSongsIndexRoute
+  '/songs/$songId/stems': typeof AuthenticatedSongsSongIdStemsRoute
+  '/songs/$songId': typeof AuthenticatedSongsSongIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
+  '/auth': typeof AuthRoute
+  '/_authenticated/songs/$songId': typeof AuthenticatedSongsSongIdRouteRouteWithChildren
+  '/api/public/worker-api': typeof ApiPublicWorkerApiRoute
+  '/_authenticated/songs/': typeof AuthenticatedSongsIndexRoute
+  '/_authenticated/songs/$songId/stems': typeof AuthenticatedSongsSongIdStemsRoute
+  '/_authenticated/songs/$songId/': typeof AuthenticatedSongsSongIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/songs/$songId'
+    | '/api/public/worker-api'
+    | '/songs/'
+    | '/songs/$songId/stems'
+    | '/songs/$songId/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/auth'
+    | '/api/public/worker-api'
+    | '/songs'
+    | '/songs/$songId/stems'
+    | '/songs/$songId'
+  id:
+    | '__root__'
+    | '/'
+    | '/_authenticated'
+    | '/auth'
+    | '/_authenticated/songs/$songId'
+    | '/api/public/worker-api'
+    | '/_authenticated/songs/'
+    | '/_authenticated/songs/$songId/stems'
+    | '/_authenticated/songs/$songId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
+  AuthRoute: typeof AuthRoute
+  ApiPublicWorkerApiRoute: typeof ApiPublicWorkerApiRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +135,93 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated': {
+      id: '/_authenticated'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthenticatedRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/songs/': {
+      id: '/_authenticated/songs/'
+      path: '/songs'
+      fullPath: '/songs/'
+      preLoaderRoute: typeof AuthenticatedSongsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/songs/$songId': {
+      id: '/_authenticated/songs/$songId'
+      path: '/songs/$songId'
+      fullPath: '/songs/$songId'
+      preLoaderRoute: typeof AuthenticatedSongsSongIdRouteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/api/public/worker-api': {
+      id: '/api/public/worker-api'
+      path: '/api/public/worker-api'
+      fullPath: '/api/public/worker-api'
+      preLoaderRoute: typeof ApiPublicWorkerApiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authenticated/songs/$songId/': {
+      id: '/_authenticated/songs/$songId/'
+      path: '/'
+      fullPath: '/songs/$songId/'
+      preLoaderRoute: typeof AuthenticatedSongsSongIdIndexRouteImport
+      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
+    }
+    '/_authenticated/songs/$songId/stems': {
+      id: '/_authenticated/songs/$songId/stems'
+      path: '/stems'
+      fullPath: '/songs/$songId/stems'
+      preLoaderRoute: typeof AuthenticatedSongsSongIdStemsRouteImport
+      parentRoute: typeof AuthenticatedSongsSongIdRouteRoute
+    }
   }
 }
 
+interface AuthenticatedSongsSongIdRouteRouteChildren {
+  AuthenticatedSongsSongIdStemsRoute: typeof AuthenticatedSongsSongIdStemsRoute
+  AuthenticatedSongsSongIdIndexRoute: typeof AuthenticatedSongsSongIdIndexRoute
+}
+
+const AuthenticatedSongsSongIdRouteRouteChildren: AuthenticatedSongsSongIdRouteRouteChildren =
+  {
+    AuthenticatedSongsSongIdStemsRoute: AuthenticatedSongsSongIdStemsRoute,
+    AuthenticatedSongsSongIdIndexRoute: AuthenticatedSongsSongIdIndexRoute,
+  }
+
+const AuthenticatedSongsSongIdRouteRouteWithChildren =
+  AuthenticatedSongsSongIdRouteRoute._addFileChildren(
+    AuthenticatedSongsSongIdRouteRouteChildren,
+  )
+
+interface AuthenticatedRouteRouteChildren {
+  AuthenticatedSongsSongIdRouteRoute: typeof AuthenticatedSongsSongIdRouteRouteWithChildren
+  AuthenticatedSongsIndexRoute: typeof AuthenticatedSongsIndexRoute
+}
+
+const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedSongsSongIdRouteRoute:
+    AuthenticatedSongsSongIdRouteRouteWithChildren,
+  AuthenticatedSongsIndexRoute: AuthenticatedSongsIndexRoute,
+}
+
+const AuthenticatedRouteRouteWithChildren =
+  AuthenticatedRouteRoute._addFileChildren(AuthenticatedRouteRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
+  AuthRoute: AuthRoute,
+  ApiPublicWorkerApiRoute: ApiPublicWorkerApiRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
