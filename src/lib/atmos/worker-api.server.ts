@@ -138,9 +138,13 @@ async function handle(userId: string, raw: unknown): Promise<unknown> {
   const now = new Date().toISOString();
   switch (b.action) {
     case "heartbeat": {
+      // A heartbeat without capabilities keeps the plug-in list already stored: the engine sends the full
+      // list once when it starts and a light heartbeat every few seconds after that.
+      const row: Record<string, unknown> = { user_id: userId, name: b.name, version: b.version ?? null, last_seen_at: now };
+      if (b.capabilities !== undefined) row["capabilities"] = b.capabilities;
       const { data, error } = await supabaseAdmin
         .from("workers")
-        .upsert({ user_id: userId, name: b.name, version: b.version ?? null, capabilities: (b.capabilities ?? {}) as never, last_seen_at: now }, { onConflict: "user_id,name" })
+        .upsert(row as never, { onConflict: "user_id,name" })
         .select()
         .single();
       if (error) throw new ApiError(500, "Could not record heartbeat.");
