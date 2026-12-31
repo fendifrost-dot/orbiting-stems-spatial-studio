@@ -1,5 +1,6 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { meters } from "./meters";
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
@@ -119,9 +120,48 @@ export function Knob({ value, min = 0, max = 1, defaultValue, onChange, onCommit
   );
 }
 
+const meterFraction = (v: number) => (v <= 0 ? 0 : clamp((20 * Math.log10(v) + 48) / 48, 0, 1));
+
+/** Meter painted from the audio frame loop. It does not re-render the strip around it. */
+export function LiveMeter({ elementId, master, horizontal, className, hold = false }: { elementId?: string; master?: 0 | 1; horizontal?: boolean; className?: string; hold?: boolean }) {
+  const fillRef = useRef<HTMLDivElement>(null);
+  const peakRef = useRef<HTMLDivElement>(null);
+  const holdRef = useRef({ v: 0, t: 0 });
+  useEffect(() => {
+    const paint = (level: number) => {
+      const fill = fillRef.current;
+      if (!fill) return;
+      const f = meterFraction(level);
+      fill.style.clipPath = horizontal ? `inset(0 ${100 - f * 100}% 0 0)` : `inset(${100 - f * 100}% 0 0 0)`;
+      const mark = peakRef.current;
+      if (!mark || !hold) return;
+      const now = performance.now();
+      const h = holdRef.current;
+      const next = level >= h.v || now - h.t > 1500 ? level : h.v;
+      if (next !== h.v) {
+        if (level >= h.v) h.t = now;
+        h.v = next;
+      }
+      const pf = meterFraction(h.v);
+      if (horizontal) mark.style.left = `${pf * 100}%`;
+      else mark.style.bottom = `${pf * 100}%`;
+    };
+    if (master !== undefined) return meters.subscribeMaster((l, r) => paint(master === 0 ? l : r));
+    if (elementId) return meters.subscribeLevel(elementId, paint);
+    return undefined;
+  }, [elementId, master, horizontal, hold]);
+  const grad = horizontal ? "linear-gradient(to right, var(--meter-low) 0%, var(--meter-low) 70%, var(--meter-mid) 85%, var(--meter-high) 100%)" : "linear-gradient(to top, var(--meter-low) 0%, var(--meter-low) 70%, var(--meter-mid) 85%, var(--meter-high) 100%)";
+  return (
+    <div className={cn("relative overflow-hidden rounded-[2px] bg-background", horizontal ? "h-1.5" : "w-1.5", className)} aria-hidden="true">
+      <div ref={fillRef} className="absolute inset-0" style={{ background: grad, clipPath: horizontal ? "inset(0 100% 0 0)" : "inset(100% 0 0 0)" }} />
+      {hold ? <div ref={peakRef} className={cn("absolute bg-foreground", horizontal ? "top-0 h-full w-px" : "left-0 h-px w-full")} /> : null}
+    </div>
+  );
+}
+
 /** Vertical meter (linear 0..1+, drawn on a dB scale) with green→amber→red. */
 export function Meter({ level, peak, className, horizontal }: { level: number; peak?: number; className?: string; horizontal?: boolean }) {
-  const toF = (v: number) => (v <= 0 ? 0 : clamp((20 * Math.log10(v) + 48) / 48, 0, 1));
+  const toF = meterFraction;
   const f = toF(level);
   const pf = peak !== undefined ? toF(peak) : null;
   const grad = horizontal ? "linear-gradient(to right, var(--meter-low) 0%, var(--meter-low) 70%, var(--meter-mid) 85%, var(--meter-high) 100%)" : "linear-gradient(to top, var(--meter-low) 0%, var(--meter-low) 70%, var(--meter-mid) 85%, var(--meter-high) 100%)";
@@ -134,7 +174,7 @@ export function Meter({ level, peak, className, horizontal }: { level: number; p
 }
 
 /** Vertical fader with an optional meter beside it. */
-export function VFader({ value, min, max, defaultValue, onChange, onCommit, label, height = 120, meter, colour, format = (v) => v.toFixed(1) }: { value: number; min: number; max: number; defaultValue?: number; onChange: (v: number) => void; onCommit?: () => void; label?: string; height?: number; meter?: number; colour?: string | undefined; format?: (v: number) => string }) {
+export function VFader({ value, min, max, defaultValue, onChange, onCommit, label, height = 120, meter, meterNode, colour, format = (v) => v.toFixed(1) }: { value: number; min: number; max: number; defaultValue?: number; onChange: (v: number) => void; onCommit?: () => void; label?: string; height?: number; meter?: number; meterNode?: ReactNode; colour?: string | undefined; format?: (v: number) => string }) {
   const range = max - min;
   const cur = useRef(value);
   cur.current = value;
@@ -173,7 +213,7 @@ export function VFader({ value, min, max, defaultValue, onChange, onCommit, labe
             <div className="mx-auto mt-[7px] h-px w-4 bg-foreground/70" />
           </div>
         </div>
-        {meter !== undefined ? <Meter level={meter} className="h-full" /> : null}
+        {meterNode ?? (meter !== undefined ? <Meter level={meter} className="h-full" /> : null)}
         {active ? <span className="lcd pointer-events-none absolute -top-6 left-0 z-20 px-1.5 py-0.5 text-[10px] whitespace-nowrap">{format(value)}</span> : null}
       </div>
       {label ? <Lbl className="max-w-16 truncate text-center text-[9px]">{label}</Lbl> : null}

@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { changedRows, sameRows } from "@/lib/atmos/diff";
 import type { SongBundle } from "@/lib/atmos/queries";
 import { levelsAt, poseAt } from "@/lib/atmos/interp";
 import { SPACE_POSE, type Scene } from "@/lib/atmos/ops";
@@ -32,7 +33,10 @@ interface EditorCtx extends Snapshot {
   selected: string[];
   setSelected: (ids: string[]) => void;
   time: number;
-  setTime: (t: number) => void;
+  /** `live` moves the playhead without re-rendering the studio. Scrub and stop settle into React. */
+  setTime: (t: number, live?: boolean) => void;
+  getTime: () => number;
+  subscribeTime: (listener: () => void) => () => void;
   region: Region;
   setRegion: (r: Region) => void;
   duration: number;
@@ -50,7 +54,11 @@ export function useEditor() {
   return c;
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Playhead subscribers (stage, LCD, timeline cursor). The rest of the studio stays put during playback. */
+export function usePlayhead() {
+  const ed = useEditor();
+  return useSyncExternalStore(ed.subscribeTime, ed.getTime, ed.getTime);
+}
 
 // Upserts parents first, deletes children first.
 const TABLES: { key: keyof Snapshot; table: string }[] = [
@@ -68,11 +76,8 @@ async function persistDiff(prev: Snapshot, next: Snapshot) {
     if (r.error) throw new Error(r.error.message);
   };
   const diffs = TABLES.map(({ key, table }) => {
-    const a = prev[key] as { id: string }[];
-    const b = next[key] as { id: string }[];
-    const am = new Map(a.map((x) => [x.id, x]));
-    const bm = new Set(b.map((x) => x.id));
-    return { table, upserts: b.filter((x) => !same(am.get(x.id), x)), deletes: a.filter((x) => !bm.has(x.id)).map((x) => x.id) };
+    const diff = changedRows(prev[key] as { id: string }[], next[key] as { id: string }[]);
+    return { table, upserts: diff.upserts, deletes: diff.deletes };
   });
   for (const d of [...diffs].reverse()) if (d.deletes.length) check(await supabase.from(d.table as "elements").delete().in("id", d.deletes));
   for (const d of diffs) if (d.upserts.length) check(await supabase.from(d.table as "elements").upsert(d.upserts as never));
@@ -80,6 +85,21 @@ async function persistDiff(prev: Snapshot, next: Snapshot) {
 
 const fill = (s: Scene): Snapshot => ({ elements: s.elements, keyframes: s.keyframes, spaces: s.spaces ?? [], spaceKeyframes: s.spaceKeyframes ?? [], sends: s.sends ?? [], sections: s.sections ?? [], moves: s.moves ?? [] });
 const fromBundle = (b: SongBundle): Snapshot => fill(b);
+const SNAP_KEYS = TABLES.map((t) => t.key);
+const sameSnap = (a: Snapshot, b: Snapshot) => SNAP_KEYS.every((k) => sameRows(a[k] as { id: string }[], b[k] as { id: string }[]));
+
+function groupByTime<K extends { time_s: number }>(list: K[], key: (k: K) => string | null | undefined) {
+  const m = new Map<string, K[]>();
+  for (const k of list) {
+    const id = key(k);
+    if (!id) continue;
+    const l = m.get(id);
+    if (l) l.push(k);
+    else m.set(id, [k]);
+  }
+  for (const l of m.values()) l.sort((a, b) => a.time_s - b.time_s);
+  return m;
+}
 
 export function EditorProvider({ bundle, userId, children }: { bundle: SongBundle; userId: string; children: ReactNode }) {
   const qc = useQueryClient();
@@ -87,16 +107,20 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
   const [song, setSong] = useState<Song>(bundle.song);
   const pastRef = useRef<Snapshot[]>([]);
   const futureRef = useRef<Snapshot[]>([]);
-  const [, bump] = useState(0);
+  const [hist, bump] = useState(0);
   const pushPast = (snap: Snapshot) => {
-    pastRef.current = [...pastRef.current.slice(-99), snap];
+    const past = pastRef.current;
+    past.push(snap);
+    if (past.length > 100) past.shift();
     futureRef.current = [];
     bump((n) => n + 1);
   };
   const [saving, setSaving] = useState(false);
   const pending = useRef(0);
   const [selected, setSelected] = useState<string[]>([]);
-  const [time, setTime] = useState(0);
+  const timeRef = useRef(0);
+  const timeListeners = useRef(new Set<() => void>());
+  const [timeRev, setTimeRev] = useState(0);
   const duration = Math.max(song.duration_s ?? 0, ...bundle.stems.map((s) => s.duration_s ?? 0), 1);
   const [region, setRegionRaw] = useState<Region>({ start: 0, length: Math.min(30, duration) });
   const presentRef = useRef(present);
@@ -109,7 +133,7 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
   useEffect(() => {
     const snap = fromBundle(bundle);
     if (gestureStart.current || pending.current > 0 || saving) return;
-    if (!same(snap, savedRef.current)) {
+    if (!sameSnap(snap, savedRef.current)) {
       savedRef.current = snap;
       setPresent(snap);
     }
@@ -141,7 +165,7 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     (fn: (s: Snapshot) => Scene) => {
       const prev = presentRef.current;
       const next = fill(fn(prev));
-      if (same(prev, next)) return;
+      if (sameSnap(prev, next)) return;
       pushPast(prev);
       setPresent(next);
       presentRef.current = next;
@@ -162,7 +186,7 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     gestureStart.current = null;
     if (!start) return;
     const next = presentRef.current;
-    if (same(start, next)) return;
+    if (sameSnap(start, next)) return;
     pushPast(start);
     save(next);
   }, [save]);
@@ -204,23 +228,24 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     [bundle.song.id, qc],
   );
 
-  const group = <K extends { time_s: number }>(list: K[], key: (k: K) => string | null | undefined) => {
-    const m = new Map<string, K[]>();
-    for (const k of list) {
-      const id = key(k);
-      if (!id) continue;
-      const l = m.get(id) ?? [];
-      l.push(k);
-      m.set(id, l);
-    }
-    return m;
-  };
-  const kfByEl = useMemo(() => group<Keyframe>(present.keyframes, (k) => k.element_id), [present.keyframes]);
-  const kfBySpace = useMemo(() => group<SpaceKeyframe>(present.spaceKeyframes, (k) => k.space_id), [present.spaceKeyframes]);
+  const kfByEl = useMemo(() => groupByTime<Keyframe>(present.keyframes, (k) => k.element_id), [present.keyframes]);
+  const kfBySpace = useMemo(() => groupByTime<SpaceKeyframe>(present.spaceKeyframes, (k) => k.space_id), [present.spaceKeyframes]);
 
-  const poseOf = useCallback((el: Element, t?: number) => poseAt(el, kfByEl.get(el.id) ?? [], t ?? time), [kfByEl, time]);
-  const levelsOf = useCallback((el: Element, t?: number) => levelsAt(el.speaker_levels ?? {}, kfByEl.get(el.id) ?? [], t ?? time), [kfByEl, time]);
-  const spaceLevelsOf = useCallback((sp: Space, t?: number) => levelsAt(sp.speaker_levels ?? {}, kfBySpace.get(sp.id) ?? [], t ?? time), [kfBySpace, time]);
+  const getTime = useCallback(() => timeRef.current, []);
+  const subscribeTime = useCallback((listener: () => void) => {
+    timeListeners.current.add(listener);
+    return () => timeListeners.current.delete(listener);
+  }, []);
+  const setTime = useCallback((t: number, live = false) => {
+    const changed = t !== timeRef.current;
+    timeRef.current = t;
+    if (changed) for (const listener of timeListeners.current) listener();
+    if (!live) setTimeRev((n) => n + 1);
+  }, []);
+
+  const poseOf = useCallback((el: Element, t?: number) => poseAt(el, kfByEl.get(el.id) ?? [], t ?? timeRef.current), [kfByEl]);
+  const levelsOf = useCallback((el: Element, t?: number) => levelsAt(el.speaker_levels ?? {}, kfByEl.get(el.id) ?? [], t ?? timeRef.current), [kfByEl]);
+  const spaceLevelsOf = useCallback((sp: Space, t?: number) => levelsAt(sp.speaker_levels ?? {}, kfBySpace.get(sp.id) ?? [], t ?? timeRef.current), [kfBySpace]);
 
   const setRegion = useCallback(
     (r: Region) => {
@@ -231,31 +256,38 @@ export function EditorProvider({ bundle, userId, children }: { bundle: SongBundl
     [duration],
   );
 
-  const value: EditorCtx = {
-    ...present,
-    song,
-    stems: bundle.stems,
-    userId,
-    commit,
-    live,
-    endGesture,
-    undo,
-    redo,
-    canUndo: pastRef.current.length > 0,
-    canRedo: futureRef.current.length > 0,
-    saving,
-    selected,
-    setSelected,
-    time,
-    setTime,
-    region,
-    setRegion,
-    duration,
-    poseOf,
-    levelsOf,
-    spaceLevelsOf,
-    updateSong,
-  };
+  const value = useMemo(() => {
+    void timeRev;
+    const ctx: EditorCtx = {
+      ...present,
+      song,
+      stems: bundle.stems,
+      userId,
+      commit,
+      live,
+      endGesture,
+      undo,
+      redo,
+      canUndo: pastRef.current.length > 0,
+      canRedo: futureRef.current.length > 0,
+      saving,
+      selected,
+      setSelected,
+      time: timeRef.current,
+      setTime,
+      getTime,
+      subscribeTime,
+      region,
+      setRegion,
+      duration,
+      poseOf,
+      levelsOf,
+      spaceLevelsOf,
+      updateSong,
+    };
+    Object.defineProperty(ctx, "time", { get: () => timeRef.current, enumerable: true });
+    return ctx;
+  }, [present, song, bundle.stems, userId, commit, live, endGesture, undo, redo, hist, timeRev, saving, selected, setTime, getTime, subscribeTime, region, setRegion, duration, poseOf, levelsOf, spaceLevelsOf, updateSong]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

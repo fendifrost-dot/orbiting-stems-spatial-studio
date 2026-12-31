@@ -7,9 +7,9 @@ import { monitorQuery, workersQuery } from "@/lib/atmos/queries";
 import { barsBeats, tapTempo } from "@/lib/atmos/timecode";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
-import { useEditor } from "@/components/atmos/editor";
+import { useEditor, usePlayhead } from "@/components/atmos/editor";
 import { fmtTime } from "@/components/atmos/format";
-import { Meter } from "./controls";
+import { LiveMeter } from "./controls";
 import { useLayoutFiles } from "./layout-io";
 import { usePlayback } from "./playback";
 import { useUi } from "./ui-state";
@@ -33,16 +33,10 @@ export function EngineLight({ compact }: { compact?: boolean }) {
 }
 
 function MasterMeter() {
-  const pb = usePlayback();
-  const hold = useRef<{ v: [number, number]; t: number }>({ v: [0, 0], t: 0 });
-  const now = performance.now();
-  const h = hold.current;
-  const next: [number, number] = [0, 1].map((i) => (pb.master[i]! >= h.v[i]! || now - h.t > 1500 ? pb.master[i]! : h.v[i]!)) as [number, number];
-  if (next[0] !== h.v[0] || next[1] !== h.v[1]) hold.current = { v: next, t: pb.master.some((m, i) => m >= h.v[i]!) ? now : h.t };
   return (
     <div className="flex w-24 flex-col gap-1" aria-label="Master meter">
-      <Meter horizontal level={pb.master[0]} peak={hold.current.v[0]} />
-      <Meter horizontal level={pb.master[1]} peak={hold.current.v[1]} />
+      <LiveMeter master={0} horizontal hold className="w-full" />
+      <LiveMeter master={1} horizontal hold className="w-full" />
     </div>
   );
 }
@@ -74,11 +68,12 @@ function MonitorSwitch() {
 
 export function TimeLcd({ small }: { small?: boolean }) {
   const ed = useEditor();
-  const bb = barsBeats(ed.time, ed.song.bpm);
+  const time = usePlayhead();
+  const bb = barsBeats(time, ed.song.bpm);
   return (
     <div className={cn("lcd flex items-center gap-3 px-3", small ? "h-10" : "h-10")} aria-label="Time">
       <div className="flex flex-col leading-none"><span className="text-[8px] text-muted-foreground">BAR|BEAT</span><span className={small ? "text-sm" : "text-lg"}>{bb.text}</span></div>
-      <div className="flex flex-col leading-none"><span className="text-[8px] text-muted-foreground">MIN:SEC</span><span className={small ? "text-sm" : "text-lg"}>{fmtTime(ed.time)}</span></div>
+      <div className="flex flex-col leading-none"><span className="text-[8px] text-muted-foreground">MIN:SEC</span><span className={small ? "text-sm" : "text-lg"}>{fmtTime(time)}</span></div>
     </div>
   );
 }

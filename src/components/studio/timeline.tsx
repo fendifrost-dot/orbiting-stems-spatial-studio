@@ -3,7 +3,7 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { secondsPerBar } from "@/lib/atmos/timecode";
 import { PALETTE, type Keyframe, type Section } from "@/lib/atmos/types";
 import { cn } from "@/lib/utils";
-import { useEditor } from "@/components/atmos/editor";
+import { useEditor, usePlayhead } from "@/components/atmos/editor";
 import { Lbl, Led } from "./controls";
 
 const HEAD = 132;
@@ -61,8 +61,6 @@ export function Timeline() {
     ed.commit((x) => ({ ...x, sections: [...(x.sections ?? []), sec] }));
   };
 
-  // playhead drag
-  const scrubbing = useRef(false);
   const kfDrag = useRef<{ id: string; dx: number } | null>(null);
 
   const renameSection = (s: Section) => {
@@ -136,25 +134,32 @@ export function Timeline() {
               </div>
             </div>
           ))}
-          {/* playhead */}
-          <div
-            className="absolute top-0 bottom-0 z-30 w-3 -translate-x-1/2 cursor-ew-resize touch-none"
-            style={{ left: HEAD + ed.time * pps }}
-            role="slider"
-            aria-label="Playhead"
-            aria-valuemin={0}
-            aria-valuemax={ed.duration}
-            aria-valuenow={Number(ed.time.toFixed(2))}
-            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrubbing.current = true; }}
-            onPointerMove={(e) => scrubbing.current && ed.setTime(tAt(e.clientX))}
-            onPointerUp={() => (scrubbing.current = false)}
-          >
-            <div className="mx-auto h-full w-px bg-primary shadow-[0_0_6px_var(--primary)]" />
-            <div className="absolute top-0 left-1/2 size-3 -translate-x-1/2 rotate-45 bg-primary" />
-          </div>
+          <Playhead pps={pps} duration={ed.duration} onScrub={(clientX) => ed.setTime(tAt(clientX))} />
         </div>
         {sel && ed.keyframes.some((k) => k.element_id === sel && !k.move_id) ? <div className="label-xs sticky bottom-0 left-0 bg-panel/90 px-2 py-1">Drag a diamond to move a keyframe · double-tap to delete</div> : null}
       </div>
+    </div>
+  );
+}
+
+function Playhead({ pps, duration, onScrub }: { pps: number; duration: number; onScrub: (clientX: number) => void }) {
+  const time = usePlayhead();
+  const scrubbing = useRef(false);
+  return (
+    <div
+      className="absolute top-0 bottom-0 z-30 w-3 -translate-x-1/2 cursor-ew-resize touch-none"
+      style={{ left: HEAD + time * pps }}
+      role="slider"
+      aria-label="Playhead"
+      aria-valuemin={0}
+      aria-valuemax={duration}
+      aria-valuenow={Number(time.toFixed(2))}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrubbing.current = true; }}
+      onPointerMove={(e) => scrubbing.current && onScrub(e.clientX)}
+      onPointerUp={() => (scrubbing.current = false)}
+    >
+      <div className="mx-auto h-full w-px bg-primary shadow-[0_0_6px_var(--primary)]" />
+      <div className="absolute top-0 left-1/2 size-3 -translate-x-1/2 rotate-45 bg-primary" />
     </div>
   );
 }

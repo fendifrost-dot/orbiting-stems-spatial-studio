@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { poseAt } from "@/lib/atmos/interp";
+import { orderedByTime, poseAt } from "@/lib/atmos/interp";
+import { changedRows, rowEqual } from "@/lib/atmos/diff";
+import { parseWav, sliceWav, wrapPcmWav, type WavInfo } from "@/lib/atmos/wav-slice";
 import { canAddObjects, countUsage } from "@/lib/atmos/counters";
 import { buildLayout, layoutToRows, parseLayout } from "@/lib/atmos/layout";
 import { elementsForStem } from "@/lib/atmos/factory";
@@ -30,6 +32,42 @@ describe("interpolation", () => {
     const ks = [kf(0, -1), kf(10, 1, "jump")];
     expect(poseAt(base, ks, 9.99).x).toBe(-1);
     expect(poseAt(base, ks, 10).x).toBe(1);
+  });
+  it("accepts unsorted keyframes and keeps an already-sorted list", () => {
+    const sorted = [kf(0, -1), kf(10, 1)];
+    expect(orderedByTime(sorted)).toBe(sorted);
+    expect(poseAt(base, [kf(10, 1), kf(0, -1)], 5).x).toBeCloseTo(0);
+  });
+});
+
+describe("snapshot diff", () => {
+  it("ignores shared and equal rows", () => {
+    const row = { id: "a", x: 1, nested: { y: 2 } };
+    expect(rowEqual(row, { id: "a", x: 1, nested: { y: 2 } })).toBe(true);
+    expect(changedRows([row], [row])).toEqual({ upserts: [], deletes: [] });
+    const next = { id: "a", x: 2, nested: { y: 2 } };
+    expect(changedRows([row], [next]).upserts).toEqual([next]);
+    expect(changedRows([row], []).deletes).toEqual(["a"]);
+  });
+});
+
+describe("wav region", () => {
+  it("cuts a PCM wav down to the requested seconds", () => {
+    const samples = Array.from({ length: 40 }, (_, i) => i * 100);
+    const pcm = new ArrayBuffer(samples.length * 2);
+    const view = new DataView(pcm);
+    samples.forEach((s, i) => view.setInt16(i * 2, s, true));
+    const info: WavInfo = { audioFormat: 1, channels: 1, sampleRate: 10, bitsPerSample: 16, blockAlign: 2, dataOffset: 44, dataLength: pcm.byteLength };
+    const file = wrapPcmWav(info, pcm);
+    const parsed = parseWav(new DataView(file));
+    expect(parsed?.sampleRate).toBe(10);
+    const sliced = sliceWav(file, 1, 1);
+    expect(sliced).not.toBeNull();
+    const out = parseWav(new DataView(sliced!));
+    expect(out?.dataLength).toBe(20);
+    const body = new DataView(sliced!, out!.dataOffset, out!.dataLength);
+    expect(body.getInt16(0, true)).toBe(1000);
+    expect(body.getInt16(18, true)).toBe(1900);
   });
 });
 

@@ -10,9 +10,17 @@ export interface KeyLike extends Pose {
  * no keyframes -> base. Before the first / after the last keyframe -> hold that keyframe.
  * Between keyframes a and b, b.interp decides the segment: 'linear' blends, 'jump' holds a then snaps to b at b.time_s.
  */
+/** Already-ordered lists are returned as-is so playback can sample without copying. */
+export function orderedByTime<T extends { time_s: number }>(keyframes: readonly T[]): readonly T[] {
+  for (let i = 1; i < keyframes.length; i++) {
+    if (keyframes[i]!.time_s < keyframes[i - 1]!.time_s) return [...keyframes].sort((a, b) => a.time_s - b.time_s);
+  }
+  return keyframes;
+}
+
 export function valueAt<K extends { time_s: number; interp: Interp }, V>(base: V, keyframes: readonly K[], t: number, get: (k: K) => V, blend: (a: V, b: V, f: number) => V): V {
   if (keyframes.length === 0) return base;
-  const ks = [...keyframes].sort((a, b) => a.time_s - b.time_s);
+  const ks = orderedByTime(keyframes);
   const first = ks[0]!;
   const last = ks[ks.length - 1]!;
   if (t <= first.time_s) return get(first);

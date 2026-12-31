@@ -13,15 +13,43 @@ export interface SongListItem extends Song {
   lastRender: Pick<Job, "id" | "status" | "report" | "finished_at" | "created_at"> | null;
 }
 
+const numField = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+const boolField = (v: unknown): boolean | null => (typeof v === "boolean" ? v : v === "true" ? true : v === "false" ? false : null);
+
+/** Pass/fail fields only. The songs list does not need the rest of the render report. */
+function passReport(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    integrated_lkfs: numField(row["integrated_lkfs"]),
+    true_peak_dbtp: numField(row["true_peak_dbtp"]),
+    lfe_ok: boolField(row["lfe_ok"]),
+    duration_s: numField(row["duration_s"]),
+    reference_duration_s: numField(row["reference_duration_s"]),
+    object_count: numField(row["object_count"]),
+    bed_count: numField(row["bed_count"]),
+  };
+}
+
 export const songsQuery = () =>
   queryOptions({
     queryKey: ["songs"],
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
     queryFn: async (): Promise<SongListItem[]> => {
       const songs = must(await supabase.from("songs").select("*").order("updated_at", { ascending: false })) as unknown as Song[];
       const jobs = must(
-        await supabase.from("jobs").select("id,song_id,status,report,finished_at,created_at").eq("type", "render_master").order("created_at", { ascending: false }).limit(500),
-      ) as unknown as (Job & { song_id: string })[];
-      return songs.map((s) => ({ ...s, lastRender: jobs.find((j) => j.song_id === s.id) ?? null }));
+        await supabase
+          .from("jobs")
+          .select("id,song_id,status,finished_at,created_at,integrated_lkfs:report->integrated_lkfs,true_peak_dbtp:report->true_peak_dbtp,lfe_ok:report->lfe_ok,duration_s:report->duration_s,reference_duration_s:report->reference_duration_s,object_count:report->object_count,bed_count:report->bed_count")
+          .eq("type", "render_master")
+          .order("created_at", { ascending: false })
+          .limit(500),
+      ) as unknown as (Record<string, unknown> & { id: string; song_id: string; status: Job["status"]; finished_at: string | null; created_at: string })[];
+      const last = new Map<string, SongListItem["lastRender"]>();
+      for (const j of jobs) {
+        if (last.has(j.song_id)) continue;
+        last.set(j.song_id, { id: j.id, status: j.status, finished_at: j.finished_at, created_at: j.created_at, report: passReport(j) });
+      }
+      return songs.map((s) => ({ ...s, lastRender: last.get(s.id) ?? null }));
     },
   });
 

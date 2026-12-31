@@ -7,7 +7,7 @@ import { ROOM_SPEAKERS, SPEAKER, type Speaker, type SpeakerId } from "@/lib/atmo
 import type { Element, Space } from "@/lib/atmos/types";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { useEditor } from "@/components/atmos/editor";
+import { useEditor, usePlayhead } from "@/components/atmos/editor";
 import { usePlayback } from "./playback";
 import { computeFeeds } from "./feeds";
 import { useUi } from "./ui-state";
@@ -30,7 +30,10 @@ function svgPoint(svg: SVGSVGElement, e: { clientX: number; clientY: number }) {
 
 export function Stage({ compact = false }: { compact?: boolean }) {
   const ed = useEditor();
+  const time = usePlayhead();
   const pb = usePlayback();
+  const glow = pb.playing ? undefined : "url(#soft)";
+  const beam = pb.playing ? undefined : "url(#glow)";
   const ui = useUi();
   const svgRef = useRef<SVGSVGElement>(null);
   const sel = ed.selected.length === 1 ? ed.selected[0]! : null;
@@ -154,7 +157,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
           <text x={0} y={-1.32} fontSize={0.05} fill="var(--muted-foreground)" textAnchor="middle" className="font-mono">FRONT</text>
 
           {/* spaces as soft clouds */}
-          {ed.spaces.map((sp) => <SpaceCloud key={sp.id} sp={sp} levels={ed.spaceLevelsOf(sp)} dim={dimmed(sp.id)} selected={sel === sp.id} onSelect={() => ed.setSelected([sp.id])} />)}
+          {ed.spaces.map((sp) => <SpaceCloud key={sp.id} sp={sp} levels={ed.spaceLevelsOf(sp)} dim={dimmed(sp.id)} selected={sel === sp.id} glow={glow} onSelect={() => ed.setSelected([sp.id])} />)}
 
           {/* footprint beams */}
           {beams.map((el) => {
@@ -166,7 +169,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
                   const s = SPEAKER[id as SpeakerId];
                   if (!s || s.layer === "sub") return null;
                   const p = spXY(s);
-                  return <line key={id} x1={0} y1={0} x2={p.X} y2={p.Y} stroke={el.colour} strokeWidth={0.02 + 0.05 * v} strokeOpacity={0.1 + 0.5 * v * (0.4 + live)} strokeLinecap="round" filter="url(#glow)" />;
+                  return <line key={id} x1={0} y1={0} x2={p.X} y2={p.Y} stroke={el.colour} strokeWidth={0.02 + 0.05 * v} strokeOpacity={0.1 + 0.5 * v * (0.4 + live)} strokeLinecap="round" filter={beam} />;
                 })}
               </g>
             );
@@ -182,7 +185,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
             const angle = (Math.atan2(p.X, -p.Y) * 180) / Math.PI;
             return (
               <g key={s.id} data-testid={`speaker-${s.id}`} role="button" aria-label={`Speaker ${s.id}`} className="cursor-pointer" onPointerDown={(e) => onSpeakerDown(e, s)} onClick={(e) => { e.stopPropagation(); onSpeakerClick(s); }}>
-                <circle cx={p.X} cy={p.Y} r={0.1 + 0.16 * Math.min(1, f.energy)} fill="url(#halo)" style={{ fill: f.colour }} opacity={Math.min(0.85, f.energy * 0.9)} filter="url(#soft)" />
+                <circle cx={p.X} cy={p.Y} r={0.1 + 0.16 * Math.min(1, f.energy)} fill="url(#halo)" style={{ fill: f.colour }} opacity={Math.min(0.85, f.energy * 0.9)} filter={glow} />
                 <circle cx={p.X} cy={p.Y} r={0.11} fill="transparent" />
                 {s.layer === "sub" ? (
                   <rect x={p.X - 0.08} y={p.Y - 0.05} width={0.16} height={0.1} rx={0.012} fill="var(--raised)" stroke={fp > 0 ? "var(--primary)" : "var(--border)"} strokeWidth={0.008} />
@@ -213,7 +216,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
           </g>
 
           {/* point sounds: orbs with trail and stretch handle */}
-          {objects.map((el) => <Orb key={el.id} el={el} dim={dimmed(el.id)} selected={ed.selected.includes(el.id)} onDown={onDotDown} />)}
+          {objects.map((el) => <Orb key={el.id} el={el} time={time} dim={dimmed(el.id)} selected={ed.selected.includes(el.id)} glow={glow} onDown={onDotDown} />)}
           {/* beds pinned at their speakers */}
           {ed.elements.filter((e) => e.kind === "bed").map((el) => {
             const p = el.bed_channel === "LFE" ? SUB_POS : topXY(el.x, el.y, el.z);
@@ -245,7 +248,7 @@ export function Stage({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function Orb({ el, dim, selected, onDown }: { el: Element; dim: boolean; selected: boolean; onDown: (e: React.PointerEvent, el: Element, kind: "move" | "size") => void }) {
+function Orb({ el, time, dim, selected, glow, onDown }: { el: Element; time: number; dim: boolean; selected: boolean; glow?: string | undefined; onDown: (e: React.PointerEvent, el: Element, kind: "move" | "size") => void }) {
   const ed = useEditor();
   const pb = usePlayback();
   const pose = ed.poseOf(el);
@@ -253,12 +256,12 @@ function Orb({ el, dim, selected, onDown }: { el: Element; dim: boolean; selecte
   const r = 0.07 + pose.size * 0.55;
   const lv = pb.levelOf(el);
   const hasKeys = ed.keyframes.some((k) => k.element_id === el.id);
-  const trail = useMemo(() => (hasKeys ? Array.from({ length: 6 }, (_, i) => { const q = ed.poseOf(el, Math.max(0, ed.time - (i + 1) * 0.12)); return topXY(q.x, q.y, q.z); }) : []), [hasKeys, ed.time, el, ed]);
+  const trail = useMemo(() => (hasKeys ? Array.from({ length: 6 }, (_, i) => { const q = ed.poseOf(el, Math.max(0, time - (i + 1) * 0.12)); return topXY(q.x, q.y, q.z); }) : []), [hasKeys, time, el, ed]);
   return (
     <g opacity={dim ? 0.18 : 1} data-testid={`orb-${el.name}`}>
       {trail.map((t, i) => <circle key={i} cx={t.X} cy={t.Y} r={0.03 * (1 - i / 7)} fill={el.colour} opacity={0.35 * (1 - i / 6)} className="pointer-events-none" />)}
       {pose.size > 0.02 ? <circle cx={p.X} cy={p.Y} r={r} fill={el.colour} fillOpacity={0.1} stroke={el.colour} strokeOpacity={0.35} strokeWidth={0.005} className="pointer-events-none" /> : null}
-      <circle cx={p.X} cy={p.Y} r={0.06 + 0.05 * lv} fill={el.colour} opacity={0.35 + 0.4 * lv} filter="url(#soft)" className="pointer-events-none" />
+      <circle cx={p.X} cy={p.Y} r={0.06 + 0.05 * lv} fill={el.colour} opacity={0.35 + 0.4 * lv} filter={glow} className="pointer-events-none" />
       <circle
         role="button"
         aria-label={`Sound ${el.name}`}
@@ -280,14 +283,14 @@ function Orb({ el, dim, selected, onDown }: { el: Element; dim: boolean; selecte
   );
 }
 
-function SpaceCloud({ sp, levels, dim, selected, onSelect }: { sp: Space; levels: Record<string, number>; dim: boolean; selected: boolean; onSelect: () => void }) {
+function SpaceCloud({ sp, levels, dim, selected, glow, onSelect }: { sp: Space; levels: Record<string, number>; dim: boolean; selected: boolean; glow?: string | undefined; onSelect: () => void }) {
   const pts = Object.entries(levels).map(([id, v]) => ({ s: SPEAKER[id as SpeakerId], v })).filter((q) => q.s && q.s.layer !== "sub");
   if (!pts.length) return null;
   return (
     <g opacity={dim ? 0.15 : sp.mute ? 0.25 : 1} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); onSelect(); }} data-testid={`space-${sp.name}`}>
       {pts.map(({ s, v }) => {
         const p = spXY(s);
-        return <ellipse key={s.id} cx={p.X * 0.72} cy={p.Y * 0.72} rx={0.28 * (0.5 + v)} ry={0.22 * (0.5 + v)} fill={sp.colour} opacity={0.1 + 0.12 * v} filter="url(#soft)" />;
+        return <ellipse key={s.id} cx={p.X * 0.72} cy={p.Y * 0.72} rx={0.28 * (0.5 + v)} ry={0.22 * (0.5 + v)} fill={sp.colour} opacity={0.1 + 0.12 * v} filter={glow} />;
       })}
       <text x={0} y={0.2} fontSize={0.04} textAnchor="middle" fill={sp.colour} opacity={selected ? 1 : 0.6} className="pointer-events-none font-mono uppercase">{sp.name}</text>
     </g>

@@ -8,9 +8,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/atmos/editor";
 import { PluginPicker, usePlugins } from "@/components/atmos/plugin-rack";
-import { HFader, Knob, Led, Meter } from "./controls";
+import { HFader, Knob, Led, LiveMeter } from "./controls";
 import { elementFootprint } from "./feeds";
-import { usePlayback } from "./playback";
 import { BUILTIN_ROOM, newSpace } from "./spaces";
 import { useUi } from "./ui-state";
 
@@ -48,7 +47,6 @@ function Rename({ name, onRename }: { name: string; onRename: (v: string) => voi
 
 function SoundRow({ el }: { el: Element }) {
   const ed = useEditor();
-  const pb = usePlayback();
   const sel = ed.selected.includes(el.id);
   const pose = ed.poseOf(el);
   const set = (patch: Partial<Element>, liveMode = false) => (liveMode ? ed.live : ed.commit)((s) => updateElement(s, el.id, patch));
@@ -73,7 +71,7 @@ function SoundRow({ el }: { el: Element }) {
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          <Meter horizontal level={pb.levelOf(el)} className="w-10 shrink-0" />
+          <LiveMeter elementId={el.id} horizontal className="w-10 shrink-0" />
           <HFader label={`Level of ${el.name}`} min={-60} max={12} defaultValue={0} value={pose.gain_db} colour={el.colour} onChange={(v) => ed.live((s) => editPose(s, el.id, { gain_db: v }, { time: ed.time, mirror: false, newId: () => crypto.randomUUID() }))} onCommit={() => ed.endGesture()} />
           {el.kind === "object" ? <Knob size={22} label="" value={el.sub_send} defaultValue={0} colour={el.colour} onChange={(v) => set({ sub_send: v }, true)} onCommit={() => ed.endGesture()} format={(v) => `Sub ${Math.round(v * 100)}%`} /> : <span className="w-[22px]" />}
         </div>

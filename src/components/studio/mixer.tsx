@@ -3,8 +3,7 @@ import { readMasterFx } from "@/lib/atmos/tone";
 import type { Element, Space } from "@/lib/atmos/types";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/atmos/editor";
-import { Knob, Led, Meter, VFader } from "./controls";
-import { usePlayback } from "./playback";
+import { Knob, Led, LiveMeter, VFader } from "./controls";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const db = (v: number) => `${v.toFixed(1)} dB`;
@@ -23,7 +22,6 @@ function Strip({ children, colour, name, selected, onSelect, kind }: { children:
 
 function SoundStrip({ el }: { el: Element }) {
   const ed = useEditor();
-  const pb = usePlayback();
   const pose = ed.poseOf(el);
   const set = (patch: Partial<Element>, liveMode = false) => (liveMode ? ed.live : ed.commit)((s) => updateElement(s, el.id, patch));
   return (
@@ -36,7 +34,7 @@ function SoundStrip({ el }: { el: Element }) {
         <Led on={el.mute} label={`Mute ${el.name}`} onClick={() => set({ mute: !el.mute })}>M</Led>
         <Led on={el.solo} tone="green" label={`Solo ${el.name}`} onClick={() => set({ solo: !el.solo })}>S</Led>
       </div>
-      <VFader label={`Fader ${el.name}`} min={-60} max={12} defaultValue={0} height={96} value={pose.gain_db} meter={pb.levelOf(el)} colour={el.colour} onChange={(v) => ed.live((s) => editPose(s, el.id, { gain_db: v }, { time: ed.time, mirror: false, newId: () => crypto.randomUUID() }))} onCommit={() => ed.endGesture()} format={db} />
+      <VFader label={`Fader ${el.name}`} min={-60} max={12} defaultValue={0} height={96} value={pose.gain_db} meterNode={<LiveMeter elementId={el.id} className="h-full" />} colour={el.colour} onChange={(v) => ed.live((s) => editPose(s, el.id, { gain_db: v }, { time: ed.time, mirror: false, newId: () => crypto.randomUUID() }))} onCommit={() => ed.endGesture()} format={db} />
     </Strip>
   );
 }
@@ -55,7 +53,6 @@ function ReturnStrip({ sp }: { sp: Space }) {
 
 export function Mixer() {
   const ed = useEditor();
-  const pb = usePlayback();
   const mfx = readMasterFx(ed.song.master_fx);
   return (
     <div className="flex h-full min-h-0 overflow-x-auto overflow-y-hidden bg-panel">
@@ -66,8 +63,8 @@ export function Mixer() {
         <Led on={mfx.limiter_on} label="Safety limiter" onClick={() => ed.updateSong({ master_fx: { ...mfx, limiter_on: !mfx.limiter_on } })}>LIMIT</Led>
         <span className="label-xs text-[8px]">safety only</span>
         <div className="flex h-24 gap-1">
-          <Meter level={pb.master[0]} className="h-full w-2" />
-          <Meter level={pb.master[1]} className="h-full w-2" />
+          <LiveMeter master={0} className="h-full w-2" />
+          <LiveMeter master={1} className="h-full w-2" />
         </div>
         <div className="mt-auto w-full rounded-[2px] bg-primary px-1 py-0.5 text-center text-[10px] font-semibold text-primary-foreground">MASTER</div>
       </div>

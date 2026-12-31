@@ -9,11 +9,10 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/atmos/editor";
 import { ParamKnobs, PluginPicker, PluginRack, usePlugins } from "@/components/atmos/plugin-rack";
-import { Knob, Lbl, Led, VFader } from "./controls";
+import { Knob, Lbl, Led, LiveMeter, VFader } from "./controls";
 import { ZoneFaders } from "./footprint-editor";
 import { ToneEditor } from "./tone-editor";
 import { MovesTab } from "./moves";
-import { usePlayback } from "./playback";
 import { useUi, type InspectorTab } from "./ui-state";
 import { BUILTIN_ROOM } from "./spaces";
 
@@ -98,7 +97,6 @@ function SubBlock({ el }: { el: Element }) {
 
 function ElementTab({ el, tab }: { el: Element; tab: InspectorTab }) {
   const ed = useEditor();
-  const pb = usePlayback();
   const pose = ed.poseOf(el);
   const opts = { time: ed.time, mirror: true, newId: () => crypto.randomUUID() };
   const setPose = (patch: Parameters<typeof editPose>[2], liveMode: boolean) => (liveMode ? ed.live : ed.commit)((s) => editPose(s, el.id, patch, opts));
@@ -137,7 +135,7 @@ function ElementTab({ el, tab }: { el: Element; tab: InspectorTab }) {
         </div>
       ) : null}
       <div className="flex items-end gap-4">
-        <VFader label="Level" min={-60} max={12} defaultValue={0} height={120} value={pose.gain_db} meter={pb.levelOf(el)} colour={el.colour} onChange={(v) => setPose({ gain_db: v }, true)} onCommit={() => ed.endGesture()} format={db} />
+        <VFader label="Level" min={-60} max={12} defaultValue={0} height={120} value={pose.gain_db} meterNode={<LiveMeter elementId={el.id} className="h-full" />} colour={el.colour} onChange={(v) => setPose({ gain_db: v }, true)} onCommit={() => ed.endGesture()} format={db} />
         {!isBed && el.mode === "point" ? (
           <div className="grid grid-cols-2 gap-3">
             <Knob label="Size" size={44} value={pose.size} defaultValue={0} colour={el.colour} onChange={(v) => setPose({ size: v }, true)} onCommit={() => ed.endGesture()} format={pct} />

@@ -1,6 +1,7 @@
 // Browser-only Web Audio approximation of the immersive mix. Create it from an event handler.
 import { BED_POSITIONS, ROOM_SPEAKERS, SPEAKER, isSpeakerId } from "./speakers";
 import type { BinauralMode, Element, Pose, Send, Space, Stem } from "./types";
+import { parseWav, regionByteRange, sliceWav, wrapPcmWav } from "./wav-slice";
 
 const DIST: Record<BinauralMode, number> = { off: 2, near: 1, mid: 2, far: 4 };
 export const dbToGain = (db: number) => (db <= -60 ? 0 : Math.pow(10, db / 20));
@@ -14,7 +15,6 @@ interface Voice {
   el: Element;
   input: GainNode; // after source/channel split
   gain: GainNode; // level + mute
-  analyser: AnalyserNode;
   panner: PannerNode | null; // point mode
   speakerGains: Map<string, GainNode>; // speakers mode
   sub: GainNode;
@@ -64,6 +64,7 @@ export class PreviewEngine {
   loop = true;
   private buf: Float32Array<ArrayBuffer>;
   private impulse: AudioBuffer | null = null;
+  private paramTarget = new WeakMap<AudioParam, number>();
 
   constructor() {
     const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -72,8 +73,8 @@ export class PreviewEngine {
     const split = this.ctx.createChannelSplitter(2);
     this.analyserL = this.ctx.createAnalyser();
     this.analyserR = this.ctx.createAnalyser();
-    this.analyserL.fftSize = this.analyserR.fftSize = 1024;
-    this.buf = new Float32Array(1024);
+    this.analyserL.fftSize = this.analyserR.fftSize = 256;
+    this.buf = new Float32Array(256);
     this.master.connect(split);
     split.connect(this.analyserL, 0);
     split.connect(this.analyserR, 1);
@@ -84,7 +85,7 @@ export class PreviewEngine {
     return this.buffers.size > 0;
   }
 
-  /** Fetch and decode stems ONE AT A TIME, keeping only the region slice of each. */
+  /** Fetch and decode stems ONE AT A TIME. WAV proxies are cut to the region before decode. */
   async load(stems: Stem[], start: number, length: number, signedUrl: (path: string) => Promise<string>, onProgress: (done: number, total: number, name: string) => void) {
     const key = `${start}:${length}:${stems.map((s) => s.id + (s.proxy_path ?? "")).join(",")}`;
     if (key === this.loadedKey) return;
@@ -95,16 +96,18 @@ export class PreviewEngine {
       onProgress(done, withProxy.length, s.file_name);
       try {
         const url = await signedUrl(s.proxy_path!);
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const full = await this.ctx.decodeAudioData(await res.arrayBuffer());
-        const sr = full.sampleRate;
-        const from = Math.min(full.length, Math.floor(start * sr));
-        const to = Math.min(full.length, Math.floor((start + length) * sr));
-        const n = Math.max(1, to - from);
-        const slice = this.ctx.createBuffer(full.numberOfChannels, n, sr);
-        for (let c = 0; c < full.numberOfChannels; c++) slice.copyToChannel(full.getChannelData(c).subarray(from, from + n), c);
-        this.buffers.set(s.id, slice);
+        const encoded = await fetchRegionBytes(url, start, length);
+        let decoded: AudioBuffer | null = await this.ctx.decodeAudioData(encoded);
+        const sr = decoded.sampleRate;
+        const want = Math.max(1, Math.floor(length * sr));
+        if (decoded.length > want + Math.floor(sr * 0.05)) {
+          const from = Math.min(decoded.length - 1, Math.floor(start * sr));
+          const n = Math.max(1, Math.min(want, decoded.length - from));
+          const slice = this.ctx.createBuffer(decoded.numberOfChannels, n, sr);
+          for (let c = 0; c < decoded.numberOfChannels; c++) slice.copyToChannel(decoded.getChannelData(c).subarray(from, from + n), c);
+          decoded = null;
+          this.buffers.set(s.id, slice);
+        } else this.buffers.set(s.id, decoded);
       } catch (err) {
         console.warn("preview: could not load", s.file_name, err);
       }
@@ -179,9 +182,6 @@ export class PreviewEngine {
       } else source.connect(input);
       const gain = this.ctx.createGain();
       input.connect(gain);
-      const analyser = this.ctx.createAnalyser();
-      analyser.fftSize = 512;
-      gain.connect(analyser);
       // Sub: low-passed copy straight to both ears.
       const lp = this.ctx.createBiquadFilter();
       lp.type = "lowpass";
@@ -219,7 +219,7 @@ export class PreviewEngine {
         sends.set(r.space.id, g);
       }
       source.start(when);
-      this.voices.push({ el, input, gain, analyser, panner, speakerGains, sub, sends, source });
+      this.voices.push({ el, input, gain, panner, speakerGains, sub, sends, source });
     }
     this.startedAt = when;
     this.playing = true;
@@ -242,7 +242,7 @@ export class PreviewEngine {
     const byId = new Map(mix.elements.map((e) => [e.id, e]));
     const anySolo = mix.elements.some((e) => e.solo);
     const t = this.ctx.currentTime;
-    const set = (p: AudioParam, v: number) => p.setTargetAtTime(v, t, 0.02);
+    const set = (p: AudioParam, v: number) => this.writeParam(p, v, t);
     for (const v of this.voices) {
       const el = byId.get(v.el.id) ?? v.el;
       const pose = mix.poseOf(el);
@@ -274,6 +274,16 @@ export class PreviewEngine {
     }
   }
 
+  /** Schedule a ramp only when the target moved, replacing any ramp still in the queue. */
+  private writeParam(p: AudioParam, v: number, t: number) {
+    const prev = this.paramTarget.get(p);
+    if (prev !== undefined && Math.abs(prev - v) < 1e-4) return;
+    this.paramTarget.set(p, v);
+    p.cancelScheduledValues(t);
+    p.setValueAtTime(p.value, t);
+    p.setTargetAtTime(v, t, 0.02);
+  }
+
   private peak(a: AnalyserNode): number {
     const b = this.buf.length === a.fftSize ? this.buf : new Float32Array(a.fftSize);
     a.getFloatTimeDomainData(b);
@@ -284,11 +294,6 @@ export class PreviewEngine {
   /** Master peak per side, linear 0..1+. */
   levels(): [number, number] {
     return [this.peak(this.analyserL), this.peak(this.analyserR)];
-  }
-  /** Peak of one sound, linear; null when it has no audio. */
-  elementLevel(id: string): number | null {
-    const v = this.voices.find((x) => x.el.id === id);
-    return v ? this.peak(v.analyser) : null;
   }
 
   stop() {
@@ -310,4 +315,27 @@ export class PreviewEngine {
     this.stop();
     void this.ctx.close();
   }
+}
+
+const HEAD_BYTES = 65536;
+
+/** Prefer a byte range of a WAV proxy. Otherwise return the whole file so compressed audio can still be sliced after decode. */
+async function fetchRegionBytes(url: string, start: number, length: number): Promise<ArrayBuffer> {
+  const head = await fetch(url, { headers: { Range: `bytes=0-${HEAD_BYTES - 1}` } });
+  if (!head.ok && head.status !== 206) throw new Error(`HTTP ${head.status}`);
+  const headBuf = await head.arrayBuffer();
+  const partial = head.status === 206 && headBuf.byteLength <= HEAD_BYTES;
+  if (partial) {
+    const info = parseWav(new DataView(headBuf));
+    const range = info ? regionByteRange(info, start, length) : null;
+    if (info && range && info.dataOffset < headBuf.byteLength) {
+      const data = await fetch(url, { headers: { Range: `bytes=${range.from}-${range.to - 1}` } });
+      if (data.status === 206) return wrapPcmWav(info, await data.arrayBuffer());
+    }
+    const full = await fetch(url);
+    if (!full.ok) throw new Error(`HTTP ${full.status}`);
+    const bytes = await full.arrayBuffer();
+    return sliceWav(bytes, start, length) ?? bytes;
+  }
+  return sliceWav(headBuf, start, length) ?? headBuf;
 }
