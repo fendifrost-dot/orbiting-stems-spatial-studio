@@ -50,7 +50,8 @@ export interface MasterFx {
   limiter_on: boolean;
   ceiling_dbtp: number;
 }
+/** The limiter settings, plus every other key stored beside them (echoes), so `{ ...readMasterFx(v), limiter_on }` keeps them. */
 export const readMasterFx = (v: unknown): MasterFx => {
   const o = (v && typeof v === "object" ? v : {}) as Partial<MasterFx>;
-  return { limiter_on: o.limiter_on ?? false, ceiling_dbtp: typeof o.ceiling_dbtp === "number" ? o.ceiling_dbtp : -1 };
+  return { ...o, limiter_on: o.limiter_on ?? false, ceiling_dbtp: typeof o.ceiling_dbtp === "number" ? o.ceiling_dbtp : -1 };
 };

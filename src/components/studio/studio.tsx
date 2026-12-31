@@ -7,6 +7,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { useEditor } from "@/components/atmos/editor";
 import { Inspector } from "./inspector";
+import { EchoesPanel } from "./echoes-panel";
 import { Mixer } from "./mixer";
 import { usePlayback } from "./playback";
 import { RenderPanel } from "./render-panel";
@@ -78,6 +79,9 @@ function useShortcuts() {
       } else if (e.key === "2") {
         ui.setBottom("mixer");
         ui.setBottomOpen(true);
+      } else if (e.key === "3") {
+        ui.setBottom("echoes");
+        ui.setBottomOpen(true);
       } else if (sel && (e.key === "m" || e.key === "M")) ed.commit((s) => updateElement(s, sel.id, { mute: !sel.mute }));
       else if (sel && (e.key === "s" || e.key === "S")) ed.commit((s) => updateElement(s, sel.id, { solo: !sel.solo }));
       else if (sel && sel.kind === "object" && sel.mode === "point" && e.key.startsWith("Arrow")) {
@@ -98,7 +102,7 @@ function BottomPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col border-t border-border">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border bg-panel px-2">
-        {(["timeline", "mixer"] as const).map((b, i) => (
+        {(["timeline", "mixer", "echoes"] as const).map((b, i) => (
           <button key={b} type="button" aria-pressed={ui.bottom === b} onClick={() => { ui.setBottom(b); ui.setBottomOpen(true); }} className={cn("h-6 rounded-[3px] px-2 font-mono text-[10px] tracking-widest uppercase", ui.bottom === b && ui.bottomOpen ? "bg-raised text-foreground" : "text-muted-foreground")}>
             {b} <span className="text-muted-foreground/60">{i + 1}</span>
           </button>
@@ -107,7 +111,7 @@ function BottomPanel() {
           {ui.bottomOpen ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
         </button>
       </div>
-      {ui.bottomOpen ? <div className="min-h-0 flex-1">{ui.bottom === "timeline" ? <Timeline /> : <Mixer />}</div> : null}
+      {ui.bottomOpen ? <div className="min-h-0 flex-1">{ui.bottom === "timeline" ? <Timeline /> : ui.bottom === "mixer" ? <Mixer /> : <EchoesPanel />}</div> : null}
     </div>
   );
 }
@@ -142,7 +146,7 @@ function Desktop() {
   );
 }
 
-type SheetTab = "sounds" | "inspector" | "timeline" | "mixer";
+type SheetTab = "sounds" | "inspector" | "timeline" | "mixer" | "echoes";
 function Phone() {
   const ed = useEditor();
   const [tab, setTab] = useState<SheetTab>("sounds");
@@ -174,13 +178,13 @@ function Phone() {
         >
           <span className="h-1 w-10 rounded-full bg-muted-foreground/40" />
         </div>
-        <div role="tablist" className="grid shrink-0 grid-cols-4 border-b border-border">
-          {(["sounds", "inspector", "timeline", "mixer"] as const).map((t) => (
+        <div role="tablist" className="grid shrink-0 grid-cols-5 border-b border-border">
+          {(["sounds", "inspector", "timeline", "mixer", "echoes"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} type="button" onClick={() => { setTab(t); if (h < 0.3) setH(0.42); }} className={cn("h-11 font-mono text-[10px] tracking-widest uppercase", tab === t ? "text-foreground shadow-[inset_0_-2px_0_var(--primary)]" : "text-muted-foreground")}>{t}</button>
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-hidden">
-          {tab === "sounds" ? <TrackList /> : tab === "inspector" ? <Inspector /> : tab === "timeline" ? <Timeline /> : <Mixer />}
+          {tab === "sounds" ? <TrackList /> : tab === "inspector" ? <Inspector /> : tab === "timeline" ? <Timeline /> : tab === "mixer" ? <Mixer /> : <EchoesPanel />}
         </div>
       </div>
       <div className="flex h-14 shrink-0 items-center gap-2 border-t border-border bg-panel px-2 pb-[env(safe-area-inset-bottom)]">

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cleanLevels } from "./footprint";
+import { echoesFromLayout, echoesToLayout, readEchoes, type Echo, type LayoutEcho } from "./echoes";
 import { readMasterFx, readTone } from "./tone";
 import { BED_CHANNELS, BED_FORMATS, type Element, type Keyframe, type Section, type Send, type Song, type Space, type SpaceKeyframe, type Stem } from "./types";
 
@@ -44,7 +45,8 @@ export interface LayoutElement {
   sub_send: number;
   keep_in_mains: boolean;
   fx: Record<string, unknown>;
-  sends: { space_id: string; amount: number }[];
+  /** A send goes to a Space (reverb) or an echo. */
+  sends: ({ space_id: string; amount: number } | { echo_id: string; amount: number })[];
   inserts: LayoutInsert[];
   keyframes: LayoutKeyframe[];
 }
@@ -79,6 +81,7 @@ export interface LayoutJson {
   };
   elements: LayoutElement[];
   spaces: LayoutSpace[];
+  echoes: LayoutEcho[];
   monitor: unknown;
 }
 
@@ -107,6 +110,8 @@ export function buildLayout(song: SongLike, elements: readonly Element[], stems:
   const stemName = new Map(stems.map((s) => [s.id, s.file_name]));
   const sorted = [...elements].sort((a, b) => a.sort_order - b.sort_order);
   const byTime = <T extends { time_s: number }>(l: T[]) => l.sort((a, b) => a.time_s - b.time_s);
+  const echo = echoesToLayout(readEchoes(song.master_fx), new Set(elements.map((e) => e.id)));
+  const mfx = readMasterFx(song.master_fx);
   return {
     schema: LAYOUT_SCHEMA,
     speaker_layout: SPEAKER_LAYOUT,
@@ -121,7 +126,7 @@ export function buildLayout(song: SongLike, elements: readonly Element[], stems:
       stereo_reference_path: song.stereo_reference_path,
       bpm: song.bpm ?? 120,
       sections: [...(extras.sections ?? [])].sort((a, b) => a.start_s - b.start_s).map((s) => ({ name: s.name, start_s: s.start_s, end_s: s.end_s })),
-      master_fx: readMasterFx(song.master_fx),
+      master_fx: { limiter_on: mfx.limiter_on, ceiling_dbtp: mfx.ceiling_dbtp },
       master_inserts: cleanInserts(song.master_inserts),
     },
     elements: sorted.map((e) => ({
@@ -145,7 +150,7 @@ export function buildLayout(song: SongLike, elements: readonly Element[], stems:
       sub_send: e.sub_send ?? 0,
       keep_in_mains: e.keep_in_mains ?? true,
       fx: readTone(e.fx) as unknown as Record<string, unknown>,
-      sends: (extras.sends ?? []).filter((s) => s.element_id === e.id && s.amount > 0).map((s) => ({ space_id: s.space_id, amount: s.amount })),
+      sends: [...(extras.sends ?? []).filter((s) => s.element_id === e.id && s.amount > 0).map((s) => ({ space_id: s.space_id, amount: s.amount })), ...(echo.sends.get(e.id) ?? [])],
       inserts: cleanInserts(e.inserts),
       keyframes: byTime(keyframes.filter((k) => k.element_id === e.id).map(keyOut)),
     })),
@@ -163,6 +168,7 @@ export function buildLayout(song: SongLike, elements: readonly Element[], stems:
         mute: s.mute,
         keyframes: byTime((extras.spaceKeyframes ?? []).filter((k) => k.space_id === s.id).map(keyOut)),
       })),
+    echoes: echo.echoes,
     monitor: extras.monitor ?? null,
   };
 }
@@ -196,7 +202,7 @@ const elementSchema = z
     sub_send: unit.default(0),
     keep_in_mains: z.boolean().default(true),
     fx: z.record(z.string(), z.unknown()).default({}),
-    sends: z.array(z.object({ space_id: z.string(), amount: unit })).default([]),
+    sends: z.array(z.union([z.object({ space_id: z.string(), amount: unit }), z.object({ echo_id: z.string(), amount: unit })])).default([]),
     inserts: z.array(insertSchema).default([]),
     keyframes: z.array(keyframeSchema),
   })
@@ -212,6 +218,20 @@ const spaceSchema = z.object({
   gain_db: z.number().min(-60).max(12).default(0),
   mute: z.boolean().default(false),
   keyframes: z.array(keyframeSchema).default([]),
+});
+const echoSpeaker = z.enum(["L", "C", "R", "Lw", "Rw", "Lss", "Rss", "Lrs", "Rrs", "Ltf", "Rtf", "Ltm", "Rtm", "Ltr", "Rtr"]);
+const echoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().default("Echo"),
+  time: z.union([z.string().regex(/^\s*\d+\s*\/\s*\d+\s*[dt]?\s*$/), z.object({ ms: z.number().positive().max(4000) })]).default("1/4"),
+  feedback: z.number().min(0).lt(1).default(0.5),
+  level_db: z.number().min(-60).max(12).default(0),
+  repeat_db: z.array(z.number()).optional(),
+  path: z.array(z.union([echoSpeaker, z.array(echoSpeaker).min(1)])).min(1).default([["L"]]),
+  after_path: z.enum(["cycle", "hold", "bounce", "stop"]).default("cycle"),
+  tone: z.object({ low_cut_hz: z.number().min(0).default(0), high_cut_hz: z.number().min(0).default(0), darken: unit.default(0.25) }).partial().default({}),
+  drive: unit.default(0),
+  mute: z.boolean().default(false),
 });
 const layoutSchema = z.object({
   schema: z.union([z.literal(LAYOUT_SCHEMA), z.literal(LEGACY_LAYOUT_SCHEMA)]),
@@ -232,6 +252,7 @@ const layoutSchema = z.object({
   }),
   elements: z.array(elementSchema),
   spaces: z.array(spaceSchema).default([]),
+  echoes: z.array(echoSchema).default([]),
   monitor: z.unknown().optional(),
 });
 
@@ -251,12 +272,18 @@ export function parseLayout(input: unknown): { ok: true; layout: LayoutJson } | 
   }
   const ids = new Set(r.data.elements.map((e) => e.id));
   const spaceIds = new Set(r.data.spaces.map((s) => s.id));
+  const echoIds = new Set(r.data.echoes.map((s) => s.id));
   for (const e of r.data.elements) {
     if (e.linked_element_id && !ids.has(e.linked_element_id)) return { ok: false, error: `Element ${e.name}: linked_element_id points to a missing element.` };
-    for (const s of e.sends) if (!spaceIds.has(s.space_id)) return { ok: false, error: `Element ${e.name}: a send points to a missing space.` };
+    for (const s of e.sends) {
+      if ("space_id" in s && !spaceIds.has(s.space_id)) return { ok: false, error: `Element ${e.name}: a send points to a missing space.` };
+      if ("echo_id" in s && !echoIds.has(s.echo_id)) return { ok: false, error: `Element ${e.name}: a send points to a missing echo.` };
+    }
   }
+  // a path step may be one speaker or a group: always a group from here on
+  const echoes = r.data.echoes.map((e) => ({ ...e, path: e.path.map((p) => (Array.isArray(p) ? p : [p])) }));
   // v1 files are upgraded: every new field takes its default.
-  return { ok: true, layout: { ...(r.data as unknown as LayoutJson), schema: LAYOUT_SCHEMA, monitor: r.data.monitor ?? null } };
+  return { ok: true, layout: { ...(r.data as unknown as LayoutJson), echoes: echoes as unknown as LayoutEcho[], schema: LAYOUT_SCHEMA, monitor: r.data.monitor ?? null } };
 }
 
 /**
@@ -266,7 +293,7 @@ export function parseLayout(input: unknown): { ok: true; layout: LayoutJson } | 
 export function layoutToRows(
   layout: LayoutJson,
   ctx: { songId: string; userId: string; stems: readonly Pick<Stem, "id" | "file_name">[]; newId: () => string; palette: readonly string[] },
-): { elements: Element[]; keyframes: Keyframe[]; spaces: Space[]; spaceKeyframes: SpaceKeyframe[]; sends: Send[]; sections: Section[]; missingStems: string[] } {
+): { elements: Element[]; keyframes: Keyframe[]; spaces: Space[]; spaceKeyframes: SpaceKeyframe[]; sends: Send[]; sections: Section[]; echoes: Echo[]; missingStems: string[] } {
   const idMap = new Map(layout.elements.map((e) => [e.id, ctx.newId()]));
   const spaceMap = new Map(layout.spaces.map((s) => [s.id, ctx.newId()]));
   const stemByName = new Map(ctx.stems.map((s) => [s.file_name, s.id]));
@@ -274,6 +301,7 @@ export function layoutToRows(
   const elements: Element[] = [];
   const keyframes: Keyframe[] = [];
   const sends: Send[] = [];
+  const echoSends: { element_id: string; echo_id: string; amount: number }[] = [];
   layout.elements.forEach((e, i) => {
     const id = idMap.get(e.id)!;
     let stemId: string | null = null;
@@ -310,7 +338,10 @@ export function layoutToRows(
       fx: e.fx,
     });
     for (const k of e.keyframes) keyframes.push({ id: ctx.newId(), element_id: id, user_id: ctx.userId, move_id: null, ...k, speaker_levels: k.speaker_levels ?? null });
-    for (const s of e.sends) sends.push({ id: ctx.newId(), element_id: id, space_id: spaceMap.get(s.space_id)!, user_id: ctx.userId, amount: s.amount });
+    for (const s of e.sends) {
+      if ("echo_id" in s) echoSends.push({ element_id: id, echo_id: s.echo_id, amount: s.amount });
+      else sends.push({ id: ctx.newId(), element_id: id, space_id: spaceMap.get(s.space_id)!, user_id: ctx.userId, amount: s.amount });
+    }
   });
   const spaces: Space[] = [];
   const spaceKeyframes: SpaceKeyframe[] = [];
@@ -320,5 +351,6 @@ export function layoutToRows(
     for (const k of s.keyframes) spaceKeyframes.push({ id: ctx.newId(), space_id: id, user_id: ctx.userId, move_id: null, ...k, speaker_levels: k.speaker_levels ?? null });
   });
   const sections: Section[] = layout.song.sections.filter((s) => s.end_s > s.start_s).map((s, i) => ({ id: ctx.newId(), song_id: ctx.songId, user_id: ctx.userId, name: s.name, start_s: s.start_s, end_s: s.end_s, colour: ctx.palette[i % ctx.palette.length] ?? "#f5a524" }));
-  return { elements, keyframes, spaces, spaceKeyframes, sends, sections, missingStems: [...missing] };
+  const echoes = echoesFromLayout(layout.echoes ?? [], echoSends, ctx.newId);
+  return { elements, keyframes, spaces, spaceKeyframes, sends, sections, echoes, missingStems: [...missing] };
 }

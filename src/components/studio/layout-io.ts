@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { writeEchoes } from "@/lib/atmos/echoes";
 import { buildLayout, layoutToRows, parseLayout } from "@/lib/atmos/layout";
 import { canAddObjects, countUsage } from "@/lib/atmos/counters";
 import { monitorQuery } from "@/lib/atmos/queries";
@@ -46,7 +47,9 @@ export function useLayoutFiles() {
     }
     ed.commit(() => ({ elements: rows.elements, keyframes: rows.keyframes, spaces: rows.spaces, spaceKeyframes: rows.spaceKeyframes, sends: rows.sends, sections: rows.sections, moves: [] }));
     if (parsed.layout.song.bpm !== ed.song.bpm) ed.updateSong({ bpm: parsed.layout.song.bpm });
-    toast.success(`Imported ${rows.elements.length} sounds and ${rows.spaces.length} Spaces`, {
+    // echoes live with the song, not in the undoable scene: an import replaces them
+    ed.updateSong({ master_fx: writeEchoes(ed.song.master_fx, rows.echoes) });
+    toast.success(`Imported ${rows.elements.length} sounds, ${rows.spaces.length} Spaces and ${rows.echoes.length} echoes`, {
       description: rows.missingStems.length ? `No matching stem for: ${rows.missingStems.join(", ")}` : "Use Undo to go back.",
     });
   };
