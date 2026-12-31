@@ -49,6 +49,28 @@ const centroid = (g: readonly EchoSpeaker[]) => {
   };
 };
 
+/** Below this width the settings, path and sends share one column as tabs. */
+const WIDE_PX = 880;
+type EditorTab = "sound" | "path" | "sends";
+const EDITOR_TABS: { id: EditorTab; label: string }[] = [
+  { id: "sound", label: "Sound" },
+  { id: "path", label: "Path" },
+  { id: "sends", label: "Sends" },
+];
+
+function useWidth(ref: React.RefObject<HTMLElement | null>) {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setW(e?.contentRect.width ?? 0));
+    ro.observe(el);
+    setW(el.getBoundingClientRect().width);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
 /** The song's echoes, edited locally and saved to the song a moment after the last change. */
 function useEchoes() {
   const ed = useEditor();
@@ -108,71 +130,76 @@ export function EchoesPanel() {
   };
 
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-36 shrink-0 flex-col border-r border-border">
-        <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border px-1.5">
+        <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           {echoes.map((e) => (
             <button
               key={e.id}
               type="button"
+              aria-pressed={echo?.id === e.id}
               onClick={() => setSelId(e.id)}
               className={cn(
-                "mb-1 flex w-full items-center gap-1.5 rounded-[3px] px-1.5 py-1 text-left text-xs",
+                "flex h-6 shrink-0 items-center gap-1.5 rounded-[3px] px-2 text-xs",
                 echo?.id === e.id
                   ? "bg-raised text-foreground"
                   : "text-muted-foreground hover:bg-raised/50",
                 e.mute && "opacity-50",
               )}
             >
-              <span className="size-2.5 shrink-0 rounded-full" style={{ background: e.colour }} />
-              <span className="truncate">{e.name}</span>
-              <span className="ml-auto font-mono text-[9px]">
+              <span className="size-2 shrink-0 rounded-full" style={{ background: e.colour }} />
+              <span className="max-w-32 truncate">{e.name}</span>
+              <span className="font-mono text-[9px] text-muted-foreground">
                 {typeof e.time === "string" ? e.time : `${Math.round(e.time.ms)}ms`}
               </span>
             </button>
           ))}
           {echoes.length === 0 ? (
-            <p className="label-xs px-1 py-3 leading-relaxed">
-              No echoes yet. An echo sends each repeat to the speakers you pick, in order.
-            </p>
+            <span className="label-xs self-center px-1">
+              Each repeat goes to the speakers you pick, in order.
+            </span>
           ) : null}
         </div>
-        <div className="flex gap-1 border-t border-border p-1.5">
+        <button
+          type="button"
+          onClick={add}
+          className="flex h-6 shrink-0 items-center gap-1 rounded-[3px] bg-raised px-2 text-xs"
+        >
+          <Plus className="size-3.5" /> Echo
+        </button>
+        {echo ? (
           <button
             type="button"
-            onClick={add}
-            className="flex h-7 flex-1 items-center justify-center gap-1 rounded-[3px] bg-raised text-xs"
+            aria-label={`Delete ${echo.name}`}
+            onClick={remove}
+            className="flex size-6 shrink-0 items-center justify-center rounded-[3px] text-muted-foreground hover:text-foreground"
           >
-            <Plus className="size-3.5" /> Echo
+            <Trash2 className="size-3.5" />
           </button>
-          {echo ? (
+        ) : null}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        {echo ? (
+          <EchoEditor
+            key={echo.id}
+            echo={echo}
+            bpm={ed.song.bpm}
+            songSeconds={ed.song.duration_s}
+            update={update}
+            replace={replace}
+          />
+        ) : (
+          <div className="flex flex-1 items-center justify-center">
             <button
               type="button"
-              aria-label={`Delete ${echo.name}`}
-              onClick={remove}
-              className="flex size-7 items-center justify-center rounded-[3px] text-muted-foreground hover:text-foreground"
+              onClick={add}
+              className="rounded-[3px] bg-raised px-3 py-2 text-sm"
             >
-              <Trash2 className="size-3.5" />
+              Add an echo
             </button>
-          ) : null}
-        </div>
+          </div>
+        )}
       </div>
-      {echo ? (
-        <EchoEditor
-          key={echo.id}
-          echo={echo}
-          bpm={ed.song.bpm}
-          songSeconds={ed.song.duration_s}
-          update={update}
-          replace={replace}
-        />
-      ) : (
-        <div className="flex flex-1 items-center justify-center">
-          <button type="button" onClick={add} className="rounded-[3px] bg-raised px-3 py-2 text-sm">
-            Add an echo
-          </button>
-        </div>
-      )}
     </div>
   );
 }
@@ -216,11 +243,269 @@ function EchoEditor({
     raf.current = requestAnimationFrame(tick);
   };
   useEffect(() => stop, [stop]);
+  const box = useRef<HTMLDivElement>(null);
+  const wide = useWidth(box) >= WIDE_PX;
+  const [tab, setTab] = useState<EditorTab>("path");
   const ms = typeof echo.time === "object";
   const last = schedule[schedule.length - 1];
 
+  const colCls = wide ? "w-[290px] shrink-0 border-r border-border" : "min-w-0 flex-1";
+  const settings = (
+    <div className={cn("flex flex-col gap-2 overflow-y-auto p-2", colCls)}>
+      <div className="flex items-center gap-1.5">
+        <input
+          aria-label="Echo name"
+          value={echo.name}
+          onChange={(e) => update({ name: e.target.value })}
+          className="h-7 min-w-0 flex-1 rounded-[3px] border border-border bg-background px-2 text-xs"
+        />
+        <Led
+          on={echo.mute}
+          label={`Mute ${echo.name}`}
+          onClick={() => update({ mute: !echo.mute })}
+        >
+          M
+        </Led>
+      </div>
+      <div className="flex items-end gap-2">
+        <label className="flex flex-col gap-0.5">
+          <Lbl>Time</Lbl>
+          <select
+            aria-label="Echo time"
+            value={ms ? "ms" : (echo.time as string)}
+            onChange={(e) =>
+              update({
+                time:
+                  e.target.value === "ms"
+                    ? { ms: Math.round((step ?? 0.35) * 1000) }
+                    : e.target.value,
+              })
+            }
+            className="h-7 rounded-[3px] border border-border bg-background px-1 font-mono text-xs"
+          >
+            {NOTE_VALUES.map((v) => (
+              <option key={v} value={v}>
+                {v.replace("d", " dotted").replace("t", " triplet")}
+              </option>
+            ))}
+            <option value="ms">milliseconds</option>
+          </select>
+        </label>
+        {ms ? (
+          <label className="flex flex-col gap-0.5">
+            <Lbl>ms</Lbl>
+            <input
+              aria-label="Echo time in milliseconds"
+              type="number"
+              min={1}
+              max={4000}
+              value={Math.round((echo.time as { ms: number }).ms)}
+              onChange={(e) =>
+                update({ time: { ms: Math.min(4000, Math.max(1, Number(e.target.value) || 1)) } })
+              }
+              className="h-7 w-16 rounded-[3px] border border-border bg-background px-1 font-mono text-xs"
+            />
+          </label>
+        ) : null}
+        <span className="label-xs pb-1.5">
+          {step ? `${(step * 1000).toFixed(1)} ms at ${bpm} BPM` : "set the BPM"}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Knob
+          size={32}
+          label="Feedback"
+          colour={echo.colour}
+          value={echo.feedback}
+          max={0.95}
+          defaultValue={0.45}
+          onChange={(v) => {
+            const { repeat_db: _drop, ...rest } = echo;
+            void _drop;
+            replace({ ...rest, feedback: Math.round(v * 100) / 100 });
+          }}
+          format={pct}
+        />
+        <Knob
+          size={32}
+          label="Level"
+          colour={echo.colour}
+          value={echo.level_db}
+          min={-24}
+          max={6}
+          defaultValue={0}
+          onChange={(v) => update({ level_db: Math.round(v * 10) / 10 })}
+          format={(v) => `${v.toFixed(1)} dB`}
+          bipolar
+        />
+        <Knob
+          size={32}
+          label="Darken"
+          colour={echo.colour}
+          value={echo.tone.darken}
+          defaultValue={0.25}
+          onChange={(v) => update({ tone: { ...echo.tone, darken: v } })}
+          format={pct}
+        />
+        <Knob
+          size={32}
+          label="Low cut"
+          colour={echo.colour}
+          value={echo.tone.low_cut_hz}
+          max={1000}
+          defaultValue={150}
+          onChange={(v) => update({ tone: { ...echo.tone, low_cut_hz: Math.round(v) } })}
+          format={hz}
+        />
+        <Knob
+          size={32}
+          label="High cut"
+          colour={echo.colour}
+          value={echo.tone.high_cut_hz || 20000}
+          min={2000}
+          max={20000}
+          defaultValue={9000}
+          onChange={(v) =>
+            update({
+              tone: { ...echo.tone, high_cut_hz: v >= 19900 ? 0 : Math.round(v / 100) * 100 },
+            })
+          }
+          format={(v) => (v >= 19900 ? "off" : hz(v))}
+        />
+        <Knob
+          size={32}
+          label="Drive"
+          colour={echo.colour}
+          value={echo.drive}
+          defaultValue={0}
+          onChange={(v) => update({ drive: v })}
+          format={pct}
+        />
+      </div>
+      {echo.repeat_db ? (
+        <p className="label-xs">
+          Measured repeat levels from an imported delay:{" "}
+          {echo.repeat_db.map((v) => `${v}`).join(" / ")} dB. Moving Feedback replaces them.
+        </p>
+      ) : null}
+
+      <div className="flex items-center gap-1.5">
+        <Lbl>After the path</Lbl>
+        <select
+          aria-label="After the path"
+          value={echo.after_path}
+          onChange={(e) => update({ after_path: e.target.value as Echo["after_path"] })}
+          className="h-7 rounded-[3px] border border-border bg-background px-1 text-xs"
+        >
+          {AFTER_PATH.map((a) => (
+            <option key={a} value={a}>
+              {AFTER_LABEL[a]}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Path preset"
+          value=""
+          onChange={(e) => {
+            const p = PATH_PRESETS.find((x) => x.name === e.target.value);
+            if (p) update({ path: p.path.map((s) => [...s]), after_path: p.after });
+          }}
+          className="ml-auto h-7 rounded-[3px] border border-border bg-background px-1 text-xs"
+        >
+          <option value="">Presets…</option>
+          {PATH_PRESETS.map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+  const pathCol = (
+    <div className={cn("flex flex-col gap-2 overflow-y-auto p-2", colCls)}>
+      <div>
+        <div className="mb-1 flex items-center">
+          <Lbl>Path · click speakers in order, shift-click to group</Lbl>
+          <button
+            type="button"
+            onClick={() => update({ path: [] })}
+            className="label-xs ml-auto hover:text-foreground"
+          >
+            Clear
+          </button>
+        </div>
+        <ol className="flex flex-wrap gap-1">
+          {echo.path.map((g, i) => (
+            <li
+              key={i}
+              className="flex items-center gap-0.5 rounded-[3px] bg-raised py-0.5 pr-0.5 pl-1.5 font-mono text-[11px]"
+            >
+              <span className="text-muted-foreground">{i + 1}</span>
+              <span>{g.join("+")}</span>
+              <button
+                type="button"
+                aria-label={`Move repeat ${i + 1} earlier`}
+                onClick={() => update({ path: moveStep(echo.path, i, -1) })}
+                className="text-muted-foreground hover:text-foreground disabled:opacity-30"
+                disabled={i === 0}
+              >
+                <ArrowLeft className="size-3" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Move repeat ${i + 1} later`}
+                onClick={() => update({ path: moveStep(echo.path, i, 1) })}
+                className="text-muted-foreground hover:text-foreground disabled:opacity-30"
+                disabled={i === echo.path.length - 1}
+              >
+                <ArrowRight className="size-3" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove repeat ${i + 1}`}
+                onClick={() => update({ path: removeStep(echo.path, i) })}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            </li>
+          ))}
+          {echo.path.length === 0 ? (
+            <li className="label-xs">Empty: click a speaker on the map</li>
+          ) : null}
+        </ol>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={preview}
+          disabled={!schedule.length}
+          className="flex h-7 items-center gap-1 rounded-[3px] bg-raised px-2 text-xs disabled:opacity-40"
+        >
+          {active >= 0 ? <Square className="size-3" /> : <Play className="size-3" />}{" "}
+          {active >= 0 ? "Stop" : "Show path"}
+        </button>
+        <span className="label-xs">
+          {schedule.length
+            ? `${schedule.length} repeats over ${last!.time_s.toFixed(1)} s · last ${Number.isFinite(last!.level_db) ? last!.level_db.toFixed(1) : "-∞"} dB`
+            : "no repeats"}
+        </span>
+      </div>
+      {warnings.map((w) => (
+        <p key={w} className="text-[11px] leading-snug text-[var(--meter-mid)]">
+          {w}
+        </p>
+      ))}
+    </div>
+  );
+  const sends = (
+    <SendList echo={echo} update={update} className={wide ? "w-56 shrink-0" : "min-w-0 flex-1"} />
+  );
+
   return (
-    <div className="flex min-w-0 flex-1">
+    <div ref={box} className="flex min-w-0 flex-1">
       <RoomPicker
         echo={echo}
         active={active >= 0 ? schedule[active] : undefined}
@@ -228,256 +513,42 @@ function EchoEditor({
           update({ path: group ? toggleInLastStep(echo.path, spk) : appendStep(echo.path, spk) })
         }
       />
-
-      <div className="flex w-[290px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-2">
-        <div className="flex items-center gap-1.5">
-          <input
-            aria-label="Echo name"
-            value={echo.name}
-            onChange={(e) => update({ name: e.target.value })}
-            className="h-7 min-w-0 flex-1 rounded-[3px] border border-border bg-background px-2 text-xs"
-          />
-          <Led
-            on={echo.mute}
-            label={`Mute ${echo.name}`}
-            onClick={() => update({ mute: !echo.mute })}
+      {wide ? (
+        <>
+          {settings}
+          {pathCol}
+          {sends}
+        </>
+      ) : (
+        <div className="flex min-w-0 flex-1 flex-col border-l border-border">
+          <div
+            role="tablist"
+            aria-label="Echo settings"
+            className="flex h-7 shrink-0 border-b border-border"
           >
-            M
-          </Led>
-        </div>
-        <div className="flex items-end gap-2">
-          <label className="flex flex-col gap-0.5">
-            <Lbl>Time</Lbl>
-            <select
-              aria-label="Echo time"
-              value={ms ? "ms" : (echo.time as string)}
-              onChange={(e) =>
-                update({
-                  time:
-                    e.target.value === "ms"
-                      ? { ms: Math.round((step ?? 0.35) * 1000) }
-                      : e.target.value,
-                })
-              }
-              className="h-7 rounded-[3px] border border-border bg-background px-1 font-mono text-xs"
-            >
-              {NOTE_VALUES.map((v) => (
-                <option key={v} value={v}>
-                  {v.replace("d", " dotted").replace("t", " triplet")}
-                </option>
-              ))}
-              <option value="ms">milliseconds</option>
-            </select>
-          </label>
-          {ms ? (
-            <label className="flex flex-col gap-0.5">
-              <Lbl>ms</Lbl>
-              <input
-                aria-label="Echo time in milliseconds"
-                type="number"
-                min={1}
-                max={4000}
-                value={Math.round((echo.time as { ms: number }).ms)}
-                onChange={(e) =>
-                  update({ time: { ms: Math.min(4000, Math.max(1, Number(e.target.value) || 1)) } })
-                }
-                className="h-7 w-16 rounded-[3px] border border-border bg-background px-1 font-mono text-xs"
-              />
-            </label>
-          ) : null}
-          <span className="label-xs pb-1.5">
-            {step ? `${(step * 1000).toFixed(1)} ms at ${bpm} BPM` : "set the BPM"}
-          </span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Knob
-            size={32}
-            label="Feedback"
-            colour={echo.colour}
-            value={echo.feedback}
-            max={0.95}
-            defaultValue={0.45}
-            onChange={(v) => {
-              const { repeat_db: _drop, ...rest } = echo;
-              void _drop;
-              replace({ ...rest, feedback: Math.round(v * 100) / 100 });
-            }}
-            format={pct}
-          />
-          <Knob
-            size={32}
-            label="Level"
-            colour={echo.colour}
-            value={echo.level_db}
-            min={-24}
-            max={6}
-            defaultValue={0}
-            onChange={(v) => update({ level_db: Math.round(v * 10) / 10 })}
-            format={(v) => `${v.toFixed(1)} dB`}
-            bipolar
-          />
-          <Knob
-            size={32}
-            label="Darken"
-            colour={echo.colour}
-            value={echo.tone.darken}
-            defaultValue={0.25}
-            onChange={(v) => update({ tone: { ...echo.tone, darken: v } })}
-            format={pct}
-          />
-          <Knob
-            size={32}
-            label="Low cut"
-            colour={echo.colour}
-            value={echo.tone.low_cut_hz}
-            max={1000}
-            defaultValue={150}
-            onChange={(v) => update({ tone: { ...echo.tone, low_cut_hz: Math.round(v) } })}
-            format={hz}
-          />
-          <Knob
-            size={32}
-            label="High cut"
-            colour={echo.colour}
-            value={echo.tone.high_cut_hz || 20000}
-            min={2000}
-            max={20000}
-            defaultValue={9000}
-            onChange={(v) =>
-              update({
-                tone: { ...echo.tone, high_cut_hz: v >= 19900 ? 0 : Math.round(v / 100) * 100 },
-              })
-            }
-            format={(v) => (v >= 19900 ? "off" : hz(v))}
-          />
-          <Knob
-            size={32}
-            label="Drive"
-            colour={echo.colour}
-            value={echo.drive}
-            defaultValue={0}
-            onChange={(v) => update({ drive: v })}
-            format={pct}
-          />
-        </div>
-        {echo.repeat_db ? (
-          <p className="label-xs">
-            Measured repeat levels from an imported delay:{" "}
-            {echo.repeat_db.map((v) => `${v}`).join(" / ")} dB. Moving Feedback replaces them.
-          </p>
-        ) : null}
-
-        <div className="flex items-center gap-1.5">
-          <Lbl>After the path</Lbl>
-          <select
-            aria-label="After the path"
-            value={echo.after_path}
-            onChange={(e) => update({ after_path: e.target.value as Echo["after_path"] })}
-            className="h-7 rounded-[3px] border border-border bg-background px-1 text-xs"
-          >
-            {AFTER_PATH.map((a) => (
-              <option key={a} value={a}>
-                {AFTER_LABEL[a]}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Path preset"
-            value=""
-            onChange={(e) => {
-              const p = PATH_PRESETS.find((x) => x.name === e.target.value);
-              if (p) update({ path: p.path.map((s) => [...s]), after_path: p.after });
-            }}
-            className="ml-auto h-7 rounded-[3px] border border-border bg-background px-1 text-xs"
-          >
-            <option value="">Presets…</option>
-            {PATH_PRESETS.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      <div className="flex w-[280px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-2">
-        <div>
-          <div className="mb-1 flex items-center">
-            <Lbl>Path · click speakers in order, shift-click to group</Lbl>
-            <button
-              type="button"
-              onClick={() => update({ path: [] })}
-              className="label-xs ml-auto hover:text-foreground"
-            >
-              Clear
-            </button>
-          </div>
-          <ol className="flex flex-wrap gap-1">
-            {echo.path.map((g, i) => (
-              <li
-                key={i}
-                className="flex items-center gap-0.5 rounded-[3px] bg-raised py-0.5 pr-0.5 pl-1.5 font-mono text-[11px]"
+            {EDITOR_TABS.map((t) => (
+              <button
+                key={t.id}
+                role="tab"
+                type="button"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={cn(
+                  "flex-1 font-mono text-[10px] tracking-widest uppercase",
+                  tab === t.id
+                    ? "text-foreground shadow-[inset_0_-2px_0_var(--primary)]"
+                    : "text-muted-foreground",
+                )}
               >
-                <span className="text-muted-foreground">{i + 1}</span>
-                <span>{g.join("+")}</span>
-                <button
-                  type="button"
-                  aria-label={`Move repeat ${i + 1} earlier`}
-                  onClick={() => update({ path: moveStep(echo.path, i, -1) })}
-                  className="text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  disabled={i === 0}
-                >
-                  <ArrowLeft className="size-3" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Move repeat ${i + 1} later`}
-                  onClick={() => update({ path: moveStep(echo.path, i, 1) })}
-                  className="text-muted-foreground hover:text-foreground disabled:opacity-30"
-                  disabled={i === echo.path.length - 1}
-                >
-                  <ArrowRight className="size-3" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Remove repeat ${i + 1}`}
-                  onClick={() => update({ path: removeStep(echo.path, i) })}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X className="size-3" />
-                </button>
-              </li>
+                {t.label}
+              </button>
             ))}
-            {echo.path.length === 0 ? (
-              <li className="label-xs">Empty: click a speaker on the map</li>
-            ) : null}
-          </ol>
+          </div>
+          <div className="flex min-h-0 flex-1">
+            {tab === "sound" ? settings : tab === "path" ? pathCol : sends}
+          </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={preview}
-            disabled={!schedule.length}
-            className="flex h-7 items-center gap-1 rounded-[3px] bg-raised px-2 text-xs disabled:opacity-40"
-          >
-            {active >= 0 ? <Square className="size-3" /> : <Play className="size-3" />}{" "}
-            {active >= 0 ? "Stop" : "Show path"}
-          </button>
-          <span className="label-xs">
-            {schedule.length
-              ? `${schedule.length} repeats over ${last!.time_s.toFixed(1)} s · last ${Number.isFinite(last!.level_db) ? last!.level_db.toFixed(1) : "-∞"} dB`
-              : "no repeats"}
-          </span>
-        </div>
-        {warnings.map((w) => (
-          <p key={w} className="text-[11px] leading-snug text-[var(--meter-mid)]">
-            {w}
-          </p>
-        ))}
-      </div>
-
-      <SendList echo={echo} update={update} />
+      )}
     </div>
   );
 }
@@ -495,7 +566,7 @@ function RoomPicker({
   const glow = active ? Math.max(0.15, 1 + Math.max(-60, active.level_db) / 60) : 0;
   const pts = echo.path.map(centroid);
   return (
-    <div className="flex min-w-0 flex-1 items-center justify-center p-2">
+    <div className="flex aspect-square h-full max-w-[55%] min-w-[150px] shrink-0 items-center justify-center p-1.5">
       <svg
         viewBox="-1.32 -1.32 2.64 2.64"
         className="h-full max-h-full w-auto max-w-full select-none"
@@ -656,7 +727,15 @@ function RoomPicker({
   );
 }
 
-function SendList({ echo, update }: { echo: Echo; update: (p: Partial<Echo>) => void }) {
+function SendList({
+  echo,
+  update,
+  className,
+}: {
+  echo: Echo;
+  update: (p: Partial<Echo>) => void;
+  className?: string;
+}) {
   const ed = useEditor();
   const amount = (id: string) => echo.sends.find((s) => s.element_id === id)?.amount ?? 0;
   const setAmount = (id: string, v: number) => {
@@ -667,8 +746,8 @@ function SendList({ echo, update }: { echo: Echo; update: (p: Partial<Echo>) => 
   };
   const els = [...ed.elements].sort((a, b) => a.sort_order - b.sort_order);
   return (
-    <div className="flex w-56 shrink-0 flex-col">
-      <div className="flex h-7 items-center border-b border-border px-2">
+    <div className={cn("flex flex-col", className)}>
+      <div className="flex h-7 shrink-0 items-center border-b border-border px-2">
         <Lbl>Sends to {echo.name}</Lbl>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">

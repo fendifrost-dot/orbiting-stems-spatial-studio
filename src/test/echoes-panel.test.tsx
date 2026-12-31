@@ -53,6 +53,7 @@ describe("Echoes panel", () => {
     expect(echo.path).toEqual([["L"], ["Lss"], ["Lrs"], ["Rrs", "Rtm"]]);
     expect(state.song.master_fx["limiter_on"]).toBe(true); // limiter settings kept
     expect(speaker("Lss")).toHaveAccessibleName("Lss, repeat 2");
+    fireEvent.click(screen.getByRole("tab", { name: "Sound" }));
     expect(screen.getByText(/512\.8 ms at 117 BPM/)).toBeInTheDocument();
     expect(state.saved.length).toBe(1); // a burst of edits is one save
   });
@@ -71,12 +72,14 @@ describe("Echoes panel", () => {
   it("sends a sound to the echo with its knob", () => {
     render(<EchoesPanel />);
     fireEvent.click(screen.getByRole("button", { name: "Add an echo" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Sends" }));
     const knob = screen.getByRole("slider", { name: "Send Lead Vox" });
     for (let i = 0; i < 10; i++) fireEvent.keyDown(knob, { key: "ArrowUp" });
     flush();
     expect(readEchoes(state.song.master_fx)[0]!.sends).toEqual([
       { element_id: "vox", amount: 0.2 },
     ]);
+    fireEvent.click(screen.getByRole("tab", { name: "Path" }));
     expect(screen.queryByText(/Nothing is sent/)).not.toBeInTheDocument();
   });
 
@@ -92,5 +95,36 @@ describe("Echoes panel", () => {
     vi.spyOn(performance, "now").mockReturnValue(1100); // just past the 2nd quarter note at 117 BPM
     act(() => frames.at(-1)!(1100));
     expect(screen.getByText(/repeat 2 · -6\.9 dB/)).toBeInTheDocument();
+  });
+
+  it("shows sound, path and sends side by side when the panel is wide, as tabs when narrow", () => {
+    const RO = globalThis.ResizeObserver;
+    let width = 1200;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe(el: Element) {
+        vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ width } as DOMRect);
+        this.cb(
+          [{ contentRect: { width } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const wide = render(<EchoesPanel />);
+      fireEvent.click(screen.getByRole("button", { name: "Add an echo" }));
+      expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+      expect(screen.getByRole("slider", { name: "Send Lead Vox" })).toBeInTheDocument();
+      expect(screen.getByText(/512\.8 ms/)).toBeInTheDocument();
+      wide.unmount();
+      width = 442; // the bottom panel's width beside the sound list on a 1024 px window
+      render(<EchoesPanel />);
+      expect(screen.getByRole("tablist", { name: "Echo settings" })).toBeInTheDocument();
+      expect(screen.getByRole("group", { name: /Pick the speakers/ })).toBeInTheDocument(); // the map stays visible
+    } finally {
+      globalThis.ResizeObserver = RO;
+    }
   });
 });
