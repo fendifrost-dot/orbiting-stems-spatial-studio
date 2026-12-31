@@ -41,3 +41,4 @@ use the editor.
 - Moves own their keyframes (tagged `move_id`); edit a move with `applyMove`, which deletes and regenerates them. A DB trigger deletes moves when their element/space is deleted (target_id is polymorphic).
 - Worker `update_job` only allows queued→running and running→running/done/failed (`src/lib/atmos/jobs.ts`); finished jobs return 409.
 - Job claiming uses the `claim_job` SQL function (service role only) for atomicity.
+- `engine/` is the Python engine that runs on the owner's Mac (it renders the masters and hosts the plug-ins). It is not part of the web app: never edit, move, rename, format or delete anything under `engine/`, and never import from it. Why: it is written and tested outside this editor; the only link between the two is the layout JSON and the worker API.
